@@ -24,10 +24,10 @@ It names the file and field if something is wrong, and lists what is still TODO.
 ## Find jobs now
 `python -m jobhunter collect` reads every company on the lists, filters and scores the jobs, and adds new
 ones to each candidate's Google Sheet. It also saves two Excel-readable files per candidate in
-`%LOCALAPPDATA%\MasterSearch\output\<candidate>\`: `jobs_<date>.csv`, and `dropped_<date>.csv` with the reason
+`DATA\<candidate>\output\`: `jobs_<date>.csv`, and `dropped_<date>.csv` with the reason
 each job was left out.
 
-Each run also rebuilds `%LOCALAPPDATA%\MasterSearch\output\<candidate>\jobs.html`: every job found so far, with
+Each run also rebuilds `DATA\<candidate>\output\jobs.html`: every job found so far, with
 Open, Mark applied and Skip buttons, notes, search, and Export CSV (importable into Google Sheets). Marks and notes
 are saved in that browser only. `python -m jobhunter report` rebuilds the page without collecting.
 

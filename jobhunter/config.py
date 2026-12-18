@@ -103,7 +103,8 @@ class Settings(Strict):
         return self.runtime_dir / "db" / "company_checks.sqlite"
 
     def output(self, candidate_id: str) -> Path:
-        return self.runtime_dir / "output" / candidate_id
+        # 18 Dec 2026: in the person's own folder (DATA/<id>/output, never uploaded); was runtime/output.
+        return ROOT / self.candidates_folder / candidate_id / "output"
 
     def browser_profile(self, candidate_id: str) -> Path:
         return self.runtime_dir / "browser-profiles" / candidate_id
