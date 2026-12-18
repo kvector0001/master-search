@@ -83,10 +83,18 @@ def test_skills_the_cv_has_are_listed():
 
 
 def test_stated_pay_below_the_minimum_drops_the_job():
-    assert PREFS.compensation.min_ctc_inr_lpa == 65
-    ad = "15+ years of experience. Java, microservices. CTC 40-55 LPA."
-    assert score.full_check(job(description=ad), PREFS).dropped == "pay 55 LPA, below the minimum 65"
-    assert not score.full_check(job(description=ad.replace("40-55", "60-70")), PREFS).dropped
+    assert PREFS.compensation.min_ctc_inr_lpa == 70          # 18 Dec 2026: strict
+    ad = "15+ years of experience. Java, microservices. CTC 50-65 LPA."
+    assert score.full_check(job(description=ad), PREFS).dropped == "pay 65 LPA, below the minimum 70"
+    assert not score.full_check(job(description=ad.replace("50-65", "70-90")), PREFS).dropped
+    assert not score.full_check(job(description=ad.replace("CTC 50-65 LPA.", "")), PREFS).dropped  # not stated
+
+
+def test_foreign_pay_is_converted_for_the_strict_filter():
+    score.FX = {"USD": 92.3}
+    ad = "15+ years of experience. Java, microservices. Salary: USD 60,000 - 70,000 per year."
+    assert "below the minimum 70" in score.full_check(job(description=ad), PREFS).dropped
+    score.FX = {}
 
 
 def test_programme_manager_titles_are_dropped_for_pr():

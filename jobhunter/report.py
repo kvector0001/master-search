@@ -133,6 +133,10 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
                           if s in ("naukri", "iimjobs", "hirist")],
             "key": "" if public else page_key(settings, c.id),
             "cap": getattr(getattr(c.prefs, "apply", None), "daily_apply_cap", 15)}
+    # Home point for the page's route links (the phone copy is PIN-encrypted, never plain).
+    home = next((a for a in getattr(getattr(c.prefs, "location", None), "near_home", [])
+                 if a.home_lat is not None and a.home_lon is not None), None)
+    data["home"] = {"city": home.city.title(), "at": f"{home.home_lat},{home.home_lon}"} if home else None
     if public:
         data["autoapply"] = []
     # "<" escaped so no job text can close the <script> tag.

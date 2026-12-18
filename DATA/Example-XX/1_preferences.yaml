@@ -169,3 +169,15 @@ screening_answers:
   willing_to_relocate: "No"
   preferred_location: "Bengaluru, or remote"
   education: "PGDBM (Finance), XLRI Jamshedpur; B.Tech (Computer), NIT Surat; passed all 3 CFA levels"
+
+# Skills-first scoring (scoring_version 3, 18 Dec 2026). Optional: with this list the candidate is
+# scored skills 40, leadership 20, experience 15, domain 10, preferences 10, title 5. Rate each skill
+# group from config/skill_groups.yaml: 5 expert ... 1 weak (a must-have rated 1 caps the score at 59),
+# -1 never does it (drops the job when it is the heart of the role, -10 when a main ask).
+# Then replace the `core_skills` must-have above with:   - id: skills_fit
+# skills:
+#   5: [payments]
+#   4: [java and spring boot, microservices, solution architecture]
+#   3: [react, ci/cd]
+#   1: [public cloud]
+#   -1: [c++, mobile, sap]

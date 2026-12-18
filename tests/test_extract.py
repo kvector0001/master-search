@@ -66,3 +66,8 @@ def test_report_lists_runs(tmp_path, monkeypatch):
     (tmp_path / "dropped_2026-12-17.csv").write_text("date_found,url\n", encoding="utf-8")
     runs = sorted({m.group(2) for p in tmp_path.glob("*.csv") if (m := report.FILE.match(p.name))}, reverse=True)
     assert runs == ["2026-12-17", "2026-12-15", "2026-12-10"]
+
+
+def test_millions_are_not_salary():
+    assert shown("We raised $5M to build payroll") is None
+    assert shown("Series B: USD 20m") is None

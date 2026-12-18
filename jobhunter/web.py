@@ -48,7 +48,7 @@ class Web:
     def _rules(self, url: str) -> RobotFileParser:
         parts = urlsplit(url)
         if parts.netloc not in self._robots:
-            r = self._send("GET", f"{parts.scheme}://{parts.netloc}/robots.txt", 0, ok=(404, 410))
+            r = self._send("GET", f"{parts.scheme}://{parts.netloc}/robots.txt", 0, ok=(400, 404, 410))   # RFC 9309: a 4xx answer means no rules
             rules = RobotFileParser()
             is_text = r.status_code == 200 and "html" not in r.headers.get("content-type", "")
             rules.parse(r.text.splitlines() if is_text else [])

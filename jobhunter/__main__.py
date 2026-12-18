@@ -274,6 +274,16 @@ def _add_ad_texts(settings: Settings, web: Web, jobs: list[ats.Job]) -> None:
         j.description = j.description or known.get(j.url, "")
 
 
+def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
+    """Save every full ad read this run (18 Dec 2026), so a later re-check scores the whole ad."""
+    db = _ad_cache(settings)
+    with db:
+        db.executemany("INSERT OR IGNORE INTO ad VALUES (?, ?, ?)",
+                       [(j.url, j.description, date.today().isoformat()) for j in jobs
+                        if len(j.description or "") >= 600])
+    db.close()
+
+
 def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
     """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day at most).
 
@@ -340,10 +350,120 @@ def _fill_countries(candidates: list[Candidate], jobs: list[ats.Job]) -> None:
             j.company_country = known.get(firm_key(j.company), "")
 
 
+CSV_EXTRA = ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
+             "cv_missing", "experience", "pay", "perks", "skills", "matches", "gaps", "level", "distance",
+             "highlight", "ad_excerpt"]
+
+
+def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
+    """Score every saved job again with today's rules (no new search): listed and dropped, all
+    days. The full ad from the cache when there is one, else the saved start of the ad (then scored
+    as an ad only partly read). Pay and experience are read again too. Returns (re-scored, newly dropped)."""
+    import sqlite3
+    folder = settings.output(c.id)
+    score.FX = settings.fx_rates_to_inr
+    cache = {}
+    if settings.ad_cache.is_file():
+        cache = dict(sqlite3.connect(settings.ad_cache).execute("select url, text from ad").fetchall())
+    days = sorted({m.group(2) for p in folder.glob("*.csv") if (m := report.FILE.match(p.name))})
+    version = settings.scoring_version
+    texts = [t for t in cache.values() if t]
+    cvmatch.set_corpus(texts)
+    cvs = cvmatch.candidate_cvs(c.folder, c.prefs) if version >= 2 else None
+    rescored = newly = 0
+    for day in days:
+        jf, df = folder / f"jobs_{day}.csv", folder / f"dropped_{day}.csv"
+        rows = []
+        for path, was_dropped in ((jf, False), (df, True)):
+            if path.is_file():
+                with path.open(encoding="utf-8-sig", newline="") as f:
+                    rows += [(r, was_dropped) for r in csv.DictReader(f) if r.get("url")]
+        keep, drop = [], []
+        for r, was_dropped in rows:
+            r = {k: report._clean(v or "") for k, v in r.items() if k}
+            j = ats.Job(source=r["source"], external_id=r["url"], title=r["title"], company=r["company"],
+                        company_country=r.get("company_country", ""), location=r["location"],
+                        remote=r.get("location_bucket") == "remote", url=r["url"],
+                        description=cache.get(r["url"]) or r.get("ad_excerpt", "").removesuffix(" …"),
+                        posted_at=None)
+            j.apply_how, j.rating, j.rating_url = r.get("apply_how", ""), r.get("rating", ""), r.get("rating_url", "")
+            if m := re.match(r"(\d+)(?:-(\d+))?", r.get("experience", "")):
+                j.experience = f"{m[1]}{'-' + m[2] if m[2] else '+'} years experience"
+            v = score.full_check(j, c.prefs, cvs, version)
+            rescored += 1
+            if v.dropped == "location":
+                continue
+            if not v.dropped and v.score < c.prefs.apply.min_score_to_list and len(j.description) >= 600:
+                v.dropped = f"score below {c.prefs.apply.min_score_to_list}"
+            row = _row(settings, c, j, v, r.get("date_found") or day)
+            row.update({k: r[k] for k in ("status", "applied_on", "notes", "rating_count") if r.get(k)})
+            row["reason"] = "; ".join([p for p in row["reason"].split("; ") if p.strip()] + [f"re-checked {date.today().isoformat()}"])
+            if r.get("auto_pick") and not score.auto_pick_ok(j, v, c.prefs):
+                row["auto_pick"] = r["auto_pick"]
+            if v.dropped:
+                newly += not was_dropped
+                drop.append({**row, "reason": f"DROPPED: {v.dropped}; {row['reason']}", "status": "Dropped"})
+            else:
+                keep.append(row)
+        keep.sort(key=lambda r: -int(r["score"]))
+        drop.sort(key=lambda r: (-int(r["score"]), r["reason"], r["company"]))
+        for path, content in ((jf, keep), (df, drop)):
+            _write_rows(settings, path, content)
+    return rescored, newly
+
+
+def _row(settings: Settings, c: Candidate, j: ats.Job, v, found_on: str) -> dict:
+    """One job as a CSV row."""
+    from . import distance
+    tier_place = {t.tier for t in c.prefs.companies.preference_tiers if t.countries}
+    return {"date_found": found_on, "score": v.score, "title": j.title,
+            "company": j.company, "company_country": j.company_country,
+            "employer_tier": v.employer_tier, "matched_good_to_have": ", ".join(v.matched),
+            "location": j.location, "location_bucket": v.location_bucket, "source": j.source,
+            "url": j.url, "apply_how": j.apply_how, "rating": j.rating, "rating_count": j.rating_count or "",
+            "rating_url": j.rating_url, "auto_pick": "",
+            "_pick_ok": not score.auto_pick_ok(j, v, c.prefs), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
+            "cv_has": v.cv_has, "cv_missing": v.cv_missing, "reason": v.reason, "status": "New",
+            "experience": score.experience_text(j), "pay": _pay(settings, j, v),
+            "perks": ", ".join(extract.perks(j.description)),
+            "skills": v.skills, "matches": v.matches, "gaps": v.gaps, "level": v.level,
+            "distance": distance.for_job(j, c, v.location_bucket),
+            # 18 Dec 2026: a Gulf-HQ employer's remote job is shown green on the page.
+            "highlight": "gulf remote" if v.employer_tier in tier_place and v.location_bucket == "remote" else "",
+            "ad_excerpt": _excerpt(j.description)}
+
+
+def _strict(j: ats.Job, c: Candidate) -> str:
+    """The strict experience and pay rules alone, for rows that keep their score."""
+    prefs, text = c.prefs, f"{j.title}\n{j.description}"
+    years = score.years_asked(j.description) or score.years_asked(j.experience)
+    s = prefs.seniority
+    if years:
+        floor = s.min_years_required if years[1] else (s.min_years_open_ended or s.min_years_required)
+        if (years[1] or years[0]) < floor or years[0] > s.max_years_required or \
+                (s.min_years_lower_end and years[0] < s.min_years_lower_end):
+            return f"asks {years[0]}{'-' + str(years[1]) if years[1] else '+'} years"
+    wanted = prefs.compensation.min_ctc_inr_lpa
+    if wanted and (pay := score.stated_pay_lpa(text)) is not None and pay < wanted:
+        return f"pay {pay:g} LPA, below the minimum {wanted:g}"
+    return ""
+
+
+def _write_rows(settings: Settings, path: Path, rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, settings.google.sheet_columns + CSV_EXTRA, extrasaction="ignore")
+        writer.writeheader()
+        # Excel runs cells starting with = + - @ as formulas; a leading ' stops that.
+        writer.writerows({k: f"'{v}" if str(v)[:1] in tuple("=+-@") and not str(v).startswith("'") else v
+                          for k, v in r.items()} for r in rows)
+
+
 def _deliver(settings: Settings, c: Candidate, jobs: list[ats.Job]) -> None:
     keep, drop = [], []
+    score.FX = settings.fx_rates_to_inr      # pay is a strict filter in any currency
     version = settings.scoring_version
-    cvs = cvmatch.candidate_cvs(c.folder, c.prefs) if version == 2 else None
+    cvs = cvmatch.candidate_cvs(c.folder, c.prefs) if version >= 2 else None
+    _keep_ad_texts(settings, jobs)
     for j in jobs:
         v = score.full_check(j, c.prefs, cvs, version)
         if v.dropped == "location":
@@ -352,16 +472,7 @@ def _deliver(settings: Settings, c: Candidate, jobs: list[ats.Job]) -> None:
         # list the job (marked AD TEXT NOT READ) rather than hide a good title.
         if not v.dropped and v.score < c.prefs.apply.min_score_to_list and j.description:
             v.dropped = f"score below {c.prefs.apply.min_score_to_list}"
-        row = {"date_found": date.today().isoformat(), "score": v.score, "title": j.title,
-               "company": j.company, "company_country": j.company_country,
-               "employer_tier": v.employer_tier, "matched_good_to_have": ", ".join(v.matched),
-               "location": j.location, "location_bucket": v.location_bucket, "source": j.source,
-               "url": j.url, "apply_how": j.apply_how, "rating": j.rating, "rating_count": j.rating_count or "",
-               "rating_url": j.rating_url, "auto_pick": "",
-               "_pick_ok": not score.auto_pick_ok(j, v, c.prefs), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
-               "cv_has": v.cv_has, "cv_missing": v.cv_missing, "reason": v.reason, "status": "New",
-               "pay": _pay(settings, j, v), "perks": ", ".join(extract.perks(j.description)),
-               "ad_excerpt": _excerpt(j.description)}
+        row = _row(settings, c, j, v, date.today().isoformat())
         if v.dropped:
             drop.append({**row, "reason": "; ".join(filter(None, [f"DROPPED: {v.dropped}", v.reason])),
                          "status": "Dropped"})
@@ -380,14 +491,7 @@ def _deliver(settings: Settings, c: Candidate, jobs: list[ats.Job]) -> None:
             r["auto_pick"] = ""
     for name, content in (("jobs", keep), ("dropped", drop)):
         path = folder / f"{name}_{date.today().isoformat()}.csv"
-        with path.open("w", newline="", encoding="utf-8-sig") as f:
-            writer = csv.DictWriter(f, settings.google.sheet_columns + ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
-                                     "cv_missing", "pay", "perks", "ad_excerpt"],
-                                    extrasaction="ignore")
-            writer.writeheader()
-            # Excel runs cells starting with = + - @ as formulas; a leading ' stops that.
-            writer.writerows({k: f"'{v}" if str(v)[:1] in tuple("=+-@") else v
-                              for k, v in r.items()} for r in content)
+        _write_rows(settings, path, content)
         print(f"  {path}")
     if c.prefs.sheet_id:
         try:
@@ -491,6 +595,10 @@ def main() -> int:
     p.add_argument("site", nargs="?", default="naukri", choices=sorted(LOGIN_PAGES))
     p = sub.add_parser("report", help="rebuild each candidate's jobs.html page from saved results")
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p = sub.add_parser("recheck", help="apply today's rules to the jobs already saved (no new search)")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p = sub.add_parser("distances", help="work out road km from home to each known place (OpenStreetMap, once)")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
     p = sub.add_parser("publish", help="update the PIN-locked phone site (GitHub Pages) for all active candidates")
     p.add_argument("--to", help="only build the site into this folder; do not upload")
     p = sub.add_parser("collect", help="find open jobs on the watch-list companies' portals")
@@ -535,6 +643,16 @@ def main() -> int:
                     if set(c.prefs.apply.auto_apply_on) & set(apply_jobs.SITES):
                         apply_jobs.run(settings, c, dry_run=args.dry_run, only=args.site)
                     report.write(settings, c)
+            elif args.command == "recheck":
+                for c in chosen:
+                    n, d = recheck_saved(settings, c)
+                    print(f"{c.id}: {n} saved jobs scored again, {d} newly dropped; page: {report.write(settings, c)}")
+            elif args.command == "distances":
+                from . import distance
+                web = Web(settings.rate_limits.page_delay_seconds)
+                for c in chosen:
+                    n = distance.work_out(c, lambda url: web.get(url).json())
+                    print(f"{c.id}: road km worked out for {n} places -> {c.folder / distance.DISTANCES}")
             elif args.command == "report":
                 for c in chosen:
                     print(f"{c.id}: {report.write(settings, c)}")

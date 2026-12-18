@@ -113,6 +113,8 @@ def pay(text: str, rates: dict[str, float], remote_india: bool = False) -> Pay |
         rate = 1e-5 if cur == "INR" else (rates.get(cur, 0) / 1e5 if cur else 0)
         if not rate:
             continue
+        if "m" in ((m["ka"] or "") + (m["kb"] or "")).lower():
+            continue    # "$5M", "USD 20m": funding or revenue, not a salary
         def amount(n, k):
             return _num(n) * (1000 if (k or "").lower() == "k" else 1e6 if (k or "").lower() == "m" else 1)
         lo = amount(m["a"], m["ka"])
@@ -125,7 +127,7 @@ def pay(text: str, rates: dict[str, float], remote_india: bool = False) -> Pay |
         if cur == "INR":
             ok = 100_000 <= lo <= hi <= 200_000_000
         else:
-            ok = 5_000 <= lo <= hi <= 5_000_000
+            ok = 5_000 <= lo <= hi <= 1_000_000
         if not ok:
             continue
         if cur == "USD" and remote_india:

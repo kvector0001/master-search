@@ -131,9 +131,17 @@ def test_too_junior_is_dropped():
 def test_open_ended_years_can_have_a_lower_bar():
     prefs = PREFS.model_copy(deep=True)
     prefs.seniority.min_years_required, prefs.seniority.min_years_open_ended = 11, 10
+    prefs.seniority.min_years_lower_end = None
     verdict = lambda ask: score.full_check(job(description=f"{ask} years of experience"), prefs).dropped
     assert verdict("5-10") and verdict("10-10") and verdict("9+")
     assert not verdict("10+") and not verdict("8-12")
+
+
+def test_strict_lower_end_for_pr():
+    # 18 Dec 2026: the ad's lower end must be 12 or more.
+    verdict = lambda ask: score.full_check(job(description=f"{ask} years of experience"), PREFS).dropped
+    assert verdict("8-12") and verdict("10-15") and verdict("10+")
+    assert not verdict("12+") and not verdict("12-18") and not verdict("15-20")
 
 
 def test_core_skills_need_one_domain_and_one_craft_word():

@@ -1,0 +1,154 @@
+# Skill groups for scoring 3 (18 Dec 2026). Shared by all candidates; each candidate rates the
+# groups in their own preferences file (`skills:`), from -1 (does not do it) to 5 (owns it).
+#
+# words: matched as whole words or phrases, any case, plural allowed.
+#        A word starting with "=" must match its exact case ("=QA", "=SAP"), for short words
+#        that would otherwise match ordinary English.
+# kind:  stack  - a language, platform or specialism. Rated -1: dropped when it is the heart of the
+#                 job (in the title, a must-have, or named again and again); -10 when a main ask.
+#        duty   - work a leader may only oversee (budgets, QA teams). Rated -1: dropped only when it
+#                 is in the title or the ad is mostly about it; -10 when it is a must-have.
+#        domain - the business the job is in (payments). Counts for the domain part of the score.
+#        industry - a wider field (banking). Counts less for the domain part.
+#        skill  - anything else.
+
+payments:
+  kind: domain
+  words: [payments, payment processing, payment systems, payment platforms, payment gateway, "=ACH",
+          wire transfers, wires, real-time payments, instant payments, "=SEPA", ISO 20022, "=SWIFT",
+          "=UPI", "=NEFT", "=RTGS", card payments, cross-border payments, clearing, settlement, settlements]
+transaction banking:
+  kind: domain
+  words: [transaction banking, transaction services, cash management, liquidity management,
+          treasury services, trade finance, corporate banking, commercial banking, wholesale banking]
+regulated banking:
+  kind: industry
+  words: [banking, bank, banks, financial services, "=BFSI", fintech, financial institution,
+          capital markets, investment banking, core banking, digital banking, lending]
+
+solution architecture:
+  words: [solution architecture, solutions architecture, technical architecture, software architecture,
+          application architecture, platform architecture, enterprise architecture, system design,
+          architecting, architectural, target architecture, design patterns, architect]
+private cloud and kubernetes:
+  words: [kubernetes, "=K8s", docker, containers, containerization, containerisation, openshift,
+          private cloud, on-premise, on-premises, on-prem, helm]
+cloud migration and modernization:
+  words: [cloud migration, migration to cloud, migrating to the cloud, cloud modernization,
+          cloud modernisation, cloud transformation, modernization, modernisation, legacy modernization,
+          data centre exit, data center exit, replatforming, re-platforming, cloud native, cloud-native,
+          monolith to microservices]
+java and spring boot:
+  words: [Java, Core Java, Spring Boot, Spring, Spring WebFlux, Spring Cloud, "=J2EE", Java EE, Hibernate, "=JVM"]
+microservices:
+  words: [microservices, micro-services, micro services, distributed systems, event-driven, reactive,
+          REST APIs, RESTful, API development, service-oriented, high-scale, scalable systems]
+regulatory delivery:
+  words: [regulatory, regulations, regulatory reporting, regulatory compliance, compliance, audit, risk controls]
+oracle:
+  words: [Oracle, "=PL/SQL", Oracle 19c]
+accessibility:
+  words: [accessibility, "=WCAG", a11y]
+
+react:
+  words: [React, React.js, ReactJS, front-end, frontend, front end, JavaScript, Ember.js, micro-frontends]
+cassandra and elasticsearch:
+  words: [Cassandra, Elasticsearch, Elastic Search, NoSQL]
+ci/cd:
+  words: ["=CI/CD", "=CICD", continuous integration, continuous delivery, continuous deployment, Jenkins,
+          "=Git", GitHub Actions, GitLab, blue-green, release management, build pipelines]
+agentic ai:
+  words: [agentic, agentic AI, AI agents, GenAI, Gen AI, generative AI, "=LLM", "=LLMs", large language models,
+          AI-assisted, AI-driven development, AI-enabled, AI-first, AI adoption, Copilot, Claude, "=MCP",
+          prompt engineering, spec-driven]
+production support:
+  words: [production support, incident management, on-call, problem management, root cause analysis,
+          production stability, service reliability]
+vendor management:
+  words: [vendor management, vendors, third-party vendors, outsourcing partners, offshore teams,
+          managed services providers, external partners]
+
+public cloud:
+  words: ["=AWS", Amazon Web Services, Azure, "=GCP", Google Cloud, public cloud, "=EKS", "=AKS", "=GKE",
+          "=EC2", "=S3", Lambda, CloudFormation, Fargate]
+node.js:
+  words: [Node.js, NodeJS, "=Node", TypeScript, Express.js, NestJS]
+python:
+  words: [Python, Django, Flask, FastAPI]
+managing managers:
+  words: [managers of managers, manage managers, managing managers, lead managers, leading managers,
+          manage engineering managers, managing engineering managers, team of managers,
+          lead managers and architects, multiple engineering managers]
+
+data engineering:
+  kind: duty
+  words: [data engineering, data engineer, data pipelines, data pipeline, "=ETL", "=ELT", big data,
+          Spark, Apache Spark, Hadoop, Databricks, Snowflake, data lake, data lakes, data warehouse,
+          data warehousing, lakehouse]
+security engineering:
+  kind: duty
+  words: [cybersecurity, cyber security, security engineering, application security, "=AppSec",
+          threat modeling, threat modelling, penetration testing, vulnerability management,
+          vulnerability assessment, "=SIEM", "=SOC", DevSecOps, "=SSDLC", "=SBOM",
+          identity and access management, security architecture]
+qa leadership:
+  kind: duty
+  words: ["=QA", quality assurance, quality engineering, test strategy, testing strategy, test automation,
+          automation testing, test execution, test management, "=SDET", regression testing, test frameworks,
+          validation strategy]
+budgeting:
+  kind: duty
+  words: [budgeting, budget management, budget ownership, manage budgets, managing budgets,
+          manage the budget, own the budget, owning the budget, budget planning, financial planning,
+          cost center, cost centre, "=OPEX", "=CAPEX", financial management]
+p&l:
+  kind: duty
+  words: ["=P&L", "=P & L", profit and loss, revenue targets, revenue and margin, margin management]
+
+c++:
+  kind: stack
+  words: ["=C++", Modern C++]
+.net:
+  kind: stack
+  words: [".NET", "=C#", ASP.NET, dotnet, .NET Core]
+golang:
+  kind: stack
+  words: [Golang, Go lang]
+ruby:
+  kind: stack
+  words: [Ruby, Ruby on Rails, "=RoR", "=ROR"]
+php:
+  kind: stack
+  words: ["=PHP", Laravel]
+mobile:
+  kind: stack
+  words: ["=iOS", Android, mobile app, mobile apps, mobile application, mobile applications,
+          mobile development, React Native, Flutter, Kotlin, "=Swift", Appcelerator, Xamarin]
+embedded:
+  kind: stack
+  words: [embedded, firmware, "=RTOS", microcontroller, microcontrollers, embedded C, device drivers, "=BSP"]
+chip design:
+  kind: stack
+  words: [chip design, "=VLSI", "=RTL", "=EDA", "=ASIC", "=FPGA", silicon, analog design, semiconductor,
+          "=SoC", physical design, "=GDS"]
+networking:
+  kind: stack
+  words: [network engineering, switching and routing, routing and switching, "=SD-WAN", "=CCNA", "=CCNP",
+          campus networks, campus network, wireless networking, network protocols, "=BGP", "=OSPF",
+          networking solutions]
+ml and data science:
+  kind: stack
+  not_after: ["AI/", "AI /", "AI and", "AI or", "AI,", "GenAI/", "AI-"]   # "AI/Machine Learning" is about using AI
+  words: [machine learning, data science, data scientist, data scientists, deep learning, model training,
+          train models, feature engineering, "=MLOps", PyTorch, TensorFlow, scikit-learn,
+          statistical modeling, statistical modelling, computer vision, recommendation systems,
+          ML engineering, ML models, ML engineer, ML platform]
+sap:
+  kind: stack
+  words: ["=SAP", "=ABAP", S/4HANA, "=S4HANA"]
+salesforce:
+  kind: stack
+  words: [Salesforce, "=SFDC"]
+mainframe:
+  kind: stack
+  words: [mainframe, mainframes, "=COBOL", "=CICS", "=JCL", z/OS]

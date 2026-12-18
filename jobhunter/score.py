@@ -5,6 +5,9 @@ Two scorings; settings `scoring_version` picks one.
   2 (17 Dec 2026): hard filters first, then a weighted sum of four parts, each graded 0-1:
      role fit 35, preference fit 30, CV match 20, experience fit 15; minus penalties.
      (Multi-attribute scoring: weights set by the candidate's ranking of the parts.)
+  3 (18 Dec 2026, "skills first"; used for candidates with a `skills:` list, else 2):
+     skills 40 + leadership 20 + experience and level 15 + domain 10 + preferences 10 + title 5,
+     plus the employer-tier bonus, minus penalties, then caps. See skills.py.
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cvmatch, rules
+from . import cvmatch, rules, skills
 from .collectors.ats import Job
 from .config import Preferences
 
@@ -22,6 +25,8 @@ SKILLS_FOR_FULL_MARKS = 6
 
 # Scoring 2. Weights in the order Vector ranked them for both candidates, 17 Dec 2026.
 WEIGHTS = {"role": 35, "preference": 30, "cv": 20, "experience": 15}
+# Scoring 3 (18 Dec 2026): what he can do leads, the title counts little.
+WEIGHTS3 = {"skills": 40, "leadership": 20, "experience": 15, "domain": 10, "preference": 10, "title": 5}
 OTHER_TITLE = 0.7          # role fit of a wanted title that is not in match.top_titles
 PLACE_POINTS = 10          # the place's share of preference fit, in good_to_have points
 PLACE_GRADE = {"remote": 1.0, "check location": 0.5}   # "<city> near home" 1.0, "<city>" 0.8
@@ -51,6 +56,12 @@ class Verdict:
     cv_share: float | None = None   # best CV match, 0-1; None when not measured
     top_title: bool = False         # the title is one of match.top_titles (or there are none)
     penalties: list[str] = field(default_factory=list)
+    # Scoring 3
+    skills: str = ""        # "78%": how well he meets what the ad asks
+    matches: str = ""       # his strong skills the ad asks for
+    gaps: str = ""          # must-haves he rates 1-2, and -1 skills asked
+    level: str = ""         # "next step", "same level", ...
+    capped: bool = False    # a must-have he lacks held the score down
 
 
 def years_asked(text: str) -> tuple[int, int | None] | None:
@@ -73,6 +84,14 @@ def years_asked(text: str) -> tuple[int, int | None] | None:
                 (wished if _under_preferred(text, m.start()) else found).append((low, high))
     found = found or wished
     return max(found, key=lambda f: f[0]) if found else None
+
+
+def experience_text(job: Job) -> str:
+    """What the ad asks, for the one-line summary on the page: "12-18 yrs", "15+ yrs" or ""."""
+    years = years_asked(job.description) or years_asked(job.experience)
+    if not years:
+        return ""
+    return f"{years[0]}-{years[1]} yrs" if years[1] else f"{years[0]}+ yrs"
 
 
 def _under_preferred(text: str, at: int) -> bool:
@@ -141,13 +160,16 @@ def _domain(job, prefs, text, bucket, points):
     return min(points, 2 * len(keywords_in(text, prefs.boost_keywords)))
 
 
+FX: dict[str, float] = {}     # rupees per unit, set by the collect run from settings.fx_rates_to_inr
+
+
 def stated_pay_lpa(text: str) -> float | None:
-    """The top of the rupee pay the ad states, in lakhs per year, if any. Uses the same reader as the
-    page (extract.pay: needs pay wording, so "30 lakh users" is not pay; knows crores). INR only:
-    a foreign pay band is shown on the page but never drops a job."""
+    """The top of the pay the ad states, in INR lakhs per year, if any. Same reader as the page
+    (extract.pay: needs pay wording, so "30 lakh users" is not pay; knows crores). Foreign pay is
+    converted with FX (18 Dec 2026: pay is a strict filter in any currency)."""
     from .extract import pay
-    p = pay(text or "", {})
-    return p.high_lpa if p and p.currency == "INR" else None
+    p = pay(text or "", FX)
+    return round(p.high_lpa, 1) if p else None
 
 
 def _salary(job, prefs, text, bucket, points):
@@ -185,12 +207,13 @@ GOOD_TO_HAVE = {
     "salary_meets_min": _salary,
 }
 MUST_HAVE = {"location", "role", "seniority", "language", "not_excluded", "no_dealbreaker",
-             "core_skills", "min_salary"}
+             "core_skills", "min_salary", "skills_fit"}
 
 
 def unknown_rules(prefs: Preferences) -> list[str]:
     return [r.id for r in prefs.must_have if r.id not in MUST_HAVE] + \
-           [r.id for r in prefs.good_to_have if r.id not in GOOD_TO_HAVE]
+           [r.id for r in prefs.good_to_have if r.id not in GOOD_TO_HAVE] + \
+           [f"skills: {n}" for n in prefs.rated() if n not in skills.groups()]
 
 
 def quick_check(job: Job, prefs: Preferences) -> Verdict:
@@ -225,7 +248,8 @@ def full_check(job: Job, prefs: Preferences, cvs: dict | None = None,
     if "seniority" in must and years:
         asked = f"{years[0]}-{years[1]}" if years[1] else f"{years[0]}+"
         floor = low if years[1] else (prefs.seniority.min_years_open_ended or low)
-        if (years[1] or years[0]) < floor or years[0] > high:
+        lower_floor = prefs.seniority.min_years_lower_end
+        if (years[1] or years[0]) < floor or years[0] > high or (lower_floor and years[0] < lower_floor):
             v.dropped = f"asks {asked} years, you want {low}-{high}"
             return v
     wanted = prefs.compensation.min_ctc_inr_lpa
@@ -239,6 +263,9 @@ def full_check(job: Job, prefs: Preferences, cvs: dict | None = None,
         v.dropped = f"dealbreaker: {hit}"
         return v
     # Needs the ad text; an unread ad is kept and marked AD TEXT NOT READ instead.
+    v3 = version >= 3 and bool(prefs.skills)
+    if v3:
+        return _check_v3(job, prefs, v, years, text, cvs or {})
     if "core_skills" in must and job.description and (core := prefs.match.core_skills):
         missing = [name for name, words in (("domain", core.domain), ("craft", core.craft))
                    if words and not keywords_in(text, words)]
@@ -246,7 +273,7 @@ def full_check(job: Job, prefs: Preferences, cvs: dict | None = None,
             v.dropped = f"core skills: no {' or '.join(missing)} word in the ad"
             return v
 
-    parts = _parts_v2(job, prefs, v, years, text, cvs or {}) if version == 2 else \
+    parts = _parts_v2(job, prefs, v, years, text, cvs or {}) if version >= 2 else \
         _parts_v1(job, prefs, v, years, text)
     # Unread ad: the link's words ("...-engineering-manager-net-azure") are all there is to go on.
     ad = job.description or " ".join(re.findall(r"[A-Za-z]+", job.url.rsplit("/", 2)[-2] + " " +
@@ -314,8 +341,11 @@ def auto_pick_ok(job: Job, v: Verdict, prefs: Preferences) -> str:
         return "not a top title"
     if v.penalties:
         return "has minus points"
+    if v.capped:
+        return "a must-have he lacks"
     if v.cv_share is None or v.cv_share * 100 < rule.min_cv_match:
-        return f"CV match under {rule.min_cv_match}%"
+        # Scoring 3: cv_share is the skills match (how much of what the ad asks he can do).
+        return f"{'skills' if v.skills else 'CV'} match under {rule.min_cv_match}%"
     return ""
 
 
@@ -397,3 +427,129 @@ def _dealbreaker(title: str, text: str, prefs: Preferences) -> str | None:
         if keywords_in(title, d.title_has) or keywords_in(text, d.text_has):
             return d.name
     return None
+
+
+# ---------- scoring 3 ----------
+
+MIN_RELEVANT = 3     # the ad must ask for at least this many skills he rates 3 or more
+
+
+def _check_v3(job: Job, prefs: Preferences, v: Verdict, years, text: str, cvs: dict) -> Verdict:
+    rated = prefs.rated()
+    ad = cvmatch.plain_text(job.description or "")
+    full = len(ad) >= skills.MIN_FULL_AD
+    an = skills.analyse(job.title, ad, rated)
+    if full:
+        why = skills.wrong_kind(job.title, ad) or an.drop
+        if not why and an.relevant < MIN_RELEVANT:
+            why = f"asks for only {an.relevant} of his skills"
+        if why:
+            v.dropped = why
+            return v
+    elif an.drop and next((a for a in an.asked.values() if a.in_title), None):
+        v.dropped = an.drop        # the title alone says it ("Data Engineer")
+        return v
+    v.top_title = role_fit(job, prefs)[0] == 1.0
+    lead, lead_says = skills.leadership_fit(ad) if full else (0.5, "ad not read")
+    level, v.level = skills.level_fit(job.title)
+    years_fit, years_says = experience_fit(years, prefs)
+    share = an.share if (full and an.share is not None) else 0.5
+    domain = _domain_fit(an, prefs, rated)
+    pref, pref_says = preference_fit_v3(job, prefs, text, v)
+    title_fit = 1.0 if v.top_title else 0.6
+    parts = [
+        (f"skills: meets {share:.0%} of what the ad asks" + (f" ({', '.join(an.matches[:5])})" if an.matches else ""),
+         WEIGHTS3["skills"] * share),
+        (f"leadership: {lead_says}", WEIGHTS3["leadership"] * lead),
+        (f"experience: {years_says}; level: {v.level}", WEIGHTS3["experience"] * (0.6 * years_fit + 0.4 * level)),
+        (f"domain: {domain[1]}", WEIGHTS3["domain"] * domain[0]),
+        (f"preference: {pref_says}", WEIGHTS3["preference"] * pref),
+        (f"title: {'top title' if v.top_title else 'wanted title'}", WEIGHTS3["title"] * title_fit),
+    ]
+    parts = [(label, round(points)) for label, points in parts]
+    for rule in prefs.good_to_have:        # employer tier: a flat bonus (Gulf HQ +10, 18 Dec 2026)
+        if rule.id in TIER_RULES and (got := GOOD_TO_HAVE[rule.id](job, prefs, text, v.location_bucket, rule.points)):
+            parts.append((rule.id.replace("_", " "), got))
+            v.matched.append(rule.id)
+    for label, points in an.minus:
+        parts.append((f"penalty: {label}", points))
+        v.penalties.append(label)
+    if full and (h := skills.hands_on_minus(ad)):
+        parts.append((f"penalty: {h[0]}", h[1]))
+        v.penalties.append(h[0])
+    url_words = " ".join(re.findall(r"[A-Za-z]+", job.url.rsplit("/", 2)[-2] + " " + job.url.rsplit("/", 1)[-1]))
+    for pen in prefs.match.penalties:
+        if keywords_in(job.title, pen.title_has) or keywords_in(ad or url_words, pen.text_has):
+            parts.append((f"penalty: {pen.name}", pen.points))
+            v.penalties.append(pen.name)
+    v.score = max(0, min(100, sum(p for _, p in parts)))
+    cap = an.cap if full else None
+    if cap and v.score > cap:
+        parts.append((f"must-have he lacks ({', '.join(an.gaps)}), capped at {cap}", cap - v.score))
+        v.score, v.capped = cap, True
+    if not full and v.score > UNREAD_MAX:
+        parts.append((f"ad not read, capped at {UNREAD_MAX}", UNREAD_MAX - v.score))
+        v.score = UNREAD_MAX
+    v.reason = "; ".join(f"{label} {points:+d}" for label, points in parts)
+    if not job.description:
+        v.reason += "; AD TEXT NOT READ"
+    elif not full:
+        v.reason += "; ONLY PART OF THE AD READ"
+    v.skills = f"{share:.0%}" if full and an.share is not None else ""
+    v.cv_share = share if full and an.share is not None else None
+    v.matches = ", ".join(an.matches)
+    v.gaps = ", ".join([f"{g} (must-have)" for g in an.gaps] + [label.removeprefix("asks ").split(",")[0]
+                                                             for label, _ in an.minus])
+    _cv_v3(v, an, rated, cvs)
+    return v
+
+
+def _domain_fit(an, prefs, rated) -> tuple[float, str]:
+    gs = skills.groups()
+    best, says = 0.0, "not his field"
+    for name in an.asked:
+        g = gs.get(name)
+        if not g or rated.get(name, 0) < 4 or g.kind not in ("domain", "industry"):
+            continue
+        fit = 1.0 if g.kind == "domain" else 0.6
+        if fit > best:
+            best, says = fit, g.name
+    return best, says
+
+
+def preference_fit_v3(job: Job, prefs: Preferences, text: str, v: Verdict) -> tuple[float, str]:
+    """Place plus the good_to_have points, except the employer tier (a flat bonus in scoring 3) and
+    domain_match (the domain part)."""
+    bucket = v.location_bucket
+    grade = PLACE_GRADE.get(bucket, 1.0 if bucket.endswith("near home") else 0.8)
+    got, best, said = PLACE_POINTS * grade, PLACE_POINTS, [bucket or "place unknown"]
+    for rule in prefs.good_to_have:
+        if rule.id in TIER_RULES or rule.id == "domain_match" or not (check := GOOD_TO_HAVE.get(rule.id)):
+            continue
+        best += rule.points
+        points = check(job, prefs, text, bucket, rule.points)
+        if points is None:
+            points = rule.points / 2
+        elif points:
+            v.matched.append(rule.id)
+            said.append(rule.id.replace("_", " "))
+        got += points
+    return got / best, ", ".join(said)
+
+
+def _cv_v3(v: Verdict, an, rated: dict, cvs: dict) -> None:
+    """The CV that shows most of the skills asked, and what to add to it."""
+    if not cvs:
+        return
+    results = {path: skills.cv_coverage(an.asked, rated, cv.text) for path, cv in cvs.items()}
+    if not any(shown or missing for shown, missing in results.values()):
+        return
+    best = max(results, key=lambda p: len(results[p][0]))
+    if len(results[best][0]) > len(results.get(v.cv_variant, ([], []))[0]):
+        v.cv_variant = best
+    shown, missing = results.get(v.cv_variant, results[best])
+    asked = len(shown) + len(missing)
+    v.cv_match = " · ".join(f"{cvmatch.cv_label(p)} shows {len(r[0])} of {asked}"
+                            for p, r in sorted(results.items(), key=lambda kv: -len(kv[1][0])))
+    v.cv_has = ", ".join(shown)
+    v.cv_missing = ", ".join(missing)

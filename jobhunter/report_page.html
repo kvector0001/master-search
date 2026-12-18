@@ -53,7 +53,7 @@ aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);ov
 
 /* job card */
 .job{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:grid;grid-template-columns:64px 1fr 132px;gap:14px}
-.job.done{opacity:.6}.job:target{outline:2px solid var(--acc)}
+.job.gulf{border:2px solid var(--hi);background:var(--hibg)}.job.done{opacity:.6}.skills .lvl{color:var(--mute)}.facts a{margin-left:6px;font-size:13px}.job:target{outline:2px solid var(--acc)}
 .score{border-radius:10px;text-align:center;padding:8px 2px;height:max-content}
 .score b{display:block;font-size:22px;line-height:1.1}.score span{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
 .s-hi{background:var(--hibg);color:var(--hi)}.s-mid{background:var(--midbg);color:var(--mid)}.s-lo{background:var(--lobg);color:var(--lo)}.s-drop{background:var(--badbg);color:var(--bad)}
@@ -61,7 +61,7 @@ aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);ov
 .new{display:inline-block;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:2px}
 .meta{color:var(--mute);margin-top:3px}.meta b{color:var(--ink);font-weight:600}
 .chips{margin-top:6px}.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin:0 4px 4px 0;font-size:12px;color:var(--mute)}
-.chip.good{border-color:var(--hi);color:var(--hi)}.chip.pay{border-color:#1f5fa8;color:#1f5fa8;font-weight:600}.chip.perk{border-style:dashed}.chip.warn{border-color:var(--mid);color:var(--mid)}
+.chip.good{border-color:var(--hi);color:var(--hi)}.facts{margin-top:4px;font-size:14px}.facts .na{color:var(--mute)}.facts .sep{color:var(--mute)}.chip.perk{border-style:dashed}.chip.warn{border-color:var(--mid);color:var(--mid)}
 .skills{margin-top:6px;font-size:13px;line-height:1.5}.skills b{font-weight:600;color:var(--mute)}.skills .has{color:var(--hi)}.skills .miss{color:var(--mid)}
 .desc{color:var(--mute);margin-top:6px;font-size:13.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .desc.open{display:block}.more{background:none;border:0;color:var(--acc);cursor:pointer;padding:0;font-size:12.5px}
@@ -104,9 +104,10 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         </ol></div>
       <div><h3>What the score means</h3>
         <ul>
-          <li><b>60 and above</b>: best matches, look at these first.</li>
-          <li><b>50–59</b>: possible matches, worth a quick look.</li>
-          <li>Points: role fit 35, preferences 30 (remote, employer, pay, field), CV match 20, experience asked 15, minus penalties. Open <b>Why … points</b> on a card for the details.</li>
+          <li>Cards with a <b>Skills fit</b> line are scored skills first: skills 40, leadership and scope 20, experience and level 15, domain 10, preferences 10, title 5, plus employer bonus, minus penalties.
+              <b>Strong apply</b> 80+, <b>Apply</b> 70+, <b>Review</b> 60+, <b>Weak</b> 50+. A must-have skill he is weak in caps the score at 59.</li>
+          <li>Other cards: <b>60 and above</b> best, <b>50–59</b> possible (role fit 35, preferences 30, CV match 20, experience 15).</li>
+          <li><b>Green cards</b>: remote jobs at a Gulf-HQ employer. <b>Distance</b> is road km from home to the area in the ad, or the company's main office in the city; NA when not known (use <i>route</i>).</li>
           <li><b>CV match</b> shows which CV fits the ad best, the skills asked that the CV has, and those it lacks.</li>
           <li>Jobs applied to by the 7 pm apply run (Naukri, iimjobs, Hirist) move to <b>Applied</b> by themselves.</li>
           <li><b>Auto-picks</b>: up to 5 a day that meet every rule (score, full ad read, top title, no minus points, CV match, one-click).
@@ -138,7 +139,8 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="fgroup"><h4>Search</h4><input type="search" id="q" placeholder="Title, company, skill…"></div>
     <div class="fgroup"><h4>Minimum score</h4><div class="range"><input type="range" id="min" min="0" max="100" step="5" value="0"><b id="minv">0</b></div></div>
     <div class="fgroup"><h4>Show</h4><select class="btn" id="when" style="width:100%;margin-bottom:6px"><option value="">Found: any run</option><option value="latest">New in the latest run</option><option value="last5">New in the last 5 runs</option><option value="older">Found before the last 5 runs</option></select>
-      <label class="opt"><input type="checkbox" id="onlyauto"> Auto-picks only</label></div>
+      <label class="opt"><input type="checkbox" id="onlyauto"> Auto-picks only</label>
+      <label class="opt"><input type="checkbox" id="onlygulf"> Gulf-HQ remote only (green)</label></div>
     <div class="fgroup"><h4>Place</h4><div id="f-place"></div></div>
     <div class="fgroup"><h4>Role / CV</h4><div id="f-cv"></div></div>
     <div class="fgroup"><h4>Company</h4><div id="f-company"></div></div>
@@ -302,9 +304,10 @@ facetsAll();
 function visible() {
   const q = $('q').value.trim().toLowerCase(), min = +$('min').value, when = $('when').value;
   const last5 = (D.runs || [D.latest]).slice(0, 5);
-  const onlyAuto = $('onlyauto').checked;
+  const onlyAuto = $('onlyauto').checked, onlyGulf = $('onlygulf').checked;
   return D.rows.filter(r => {
     if (onlyAuto && !r.auto_pick) return false;
+    if (onlyGulf && r.highlight !== 'gulf remote') return false;
     if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
     if (view === 'todo' && s) return false;
@@ -315,7 +318,7 @@ function visible() {
     if (when === 'last5' && !last5.includes(r.date_found)) return false;
     if (when === 'older' && last5.includes(r.date_found)) return false;
     for (const k in facets) if (facets[k].size && (k !== 'why' || r.dropped) && !facets[k].has(val[k](r))) return false;
-    return !q || [r.title, r.company, r.location, r.reason, r.ad_excerpt, r.matched_good_to_have, r.perks, r.pay, (marks[r.url] || {}).note]
+    return !q || [r.title, r.company, r.location, r.reason, r.ad_excerpt, r.matched_good_to_have, r.perks, r.pay, r.experience, (marks[r.url] || {}).note]
       .join(' ').toLowerCase().includes(q);
   });
 }
@@ -338,11 +341,18 @@ function mark(r, status) {
   delete m.by;    // now the person's own mark, not the apply run's
   save(); render();
 }
+// Skills-first pages (a skills % is given): Strong apply 80+, Apply 70+, Review 60+, Weak 50+.
+function verdict(r, n) {
+  if (r.dropped) return 'dropped';
+  if (r.skills) return n >= 80 ? 'strong apply' : n >= 70 ? 'apply' : n >= 60 ? 'review' : 'weak';
+  return n >= 60 ? 'best' : n >= 50 ? 'possible' : 'weak';
+}
+function mapsLink(text, href) { const a = el('a', '', text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
 function card(r) {
   const n = +r.score || 0, m = marks[r.url] || {};
-  const box = el('article', 'job' + (st(r) ? ' done' : ''));
+  const box = el('article', 'job' + (st(r) ? ' done' : '') + (r.highlight === 'gulf remote' && !r.dropped ? ' gulf' : ''));
   const sc = el('div', 'score ' + (r.dropped ? 's-drop' : n >= 60 ? 's-hi' : n >= 50 ? 's-mid' : 's-lo'));
-  sc.append(el('b', '', n), el('span', '', r.dropped ? 'dropped' : n >= 60 ? 'best' : n >= 50 ? 'possible' : 'weak'));
+  sc.append(el('b', '', n), el('span', '', verdict(r, n)));
   box.append(sc);
 
   const mid = el('div');
@@ -353,6 +363,18 @@ function card(r) {
   const meta = el('div', 'meta'); const co = el('b', '', r.company);
   meta.append(co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found), 'via ' + nice(r.source)].join(' · '));
   mid.append(meta);
+  // One line for every job: what the ad asks and pays (NA when the ad does not say).
+  const facts = el('div', 'facts');
+  facts.append(el('b', '', 'Experience: '), el('span', r.experience ? '' : 'na', r.experience || 'NA'),
+               el('span', 'sep', ' · '), el('b', '', 'Pay: '), el('span', r.pay ? '' : 'na', r.pay || 'NA'));
+  if (D.home && r.location_bucket && r.location_bucket !== 'remote') {
+    // Distance from home: the area the ad names, else the company's main office in the city.
+    const city = D.home.city, dest = r.company + ' office ' + (((r.distance || '').match(/\(([^;)]*)/) || [])[1] || r.location || city).replace(/^main office, /, '') + ' ' + city;
+    facts.append(el('span', 'sep', ' · '), el('b', '', 'Distance: '), el('span', r.distance ? '' : 'na', r.distance || 'NA'),
+      mapsLink('route', 'https://www.google.com/maps/dir/?api=1&origin=' + D.home.at + '&destination=' + encodeURIComponent(dest)),
+      mapsLink('offices', 'https://www.google.com/maps/search/' + encodeURIComponent(r.company + ' offices ' + city)));
+  }
+  mid.append(facts);
   mid.append(companyLinks(r));
 
   const chips = el('div', 'chips');
@@ -364,16 +386,24 @@ function card(r) {
   for (const g of (r.matched_good_to_have || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip good', nice(g)));
   if (/AD TEXT NOT READ/.test(r.reason || '')) chips.append(el('span', 'chip warn', 'Full ad not read, open it'));
   if (r.apply_how) chips.append(el('span', 'chip' + (r.apply_how === 'one-click' ? ' good' : ''), nice(r.source) + ': ' + r.apply_how));
-  if (r.pay) chips.append(el('span', 'chip pay', 'Pay: ' + r.pay));
   for (const p of (r.perks || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip perk', p));
   mid.append(chips);
   if (r.tool_status) mid.append(el('div', 'toolsays', `Apply run, ${fmtDate(r.tool_on)}: ${r.tool_status}${r.tool_detail ? ' (' + r.tool_detail + ')' : ''}`));
-  if (r.cv_match || r.cv_has || r.cv_missing) {
+  if (r.skills || r.cv_match || r.cv_has || r.cv_missing) {
     const s = el('div', 'skills');
     const line = (label, text, cls) => { if (!text) return; const d = el('div'); d.append(el('b', '', label + ' '), el('span', cls, text)); s.append(d); };
-    line('CV match:', r.cv_match, '');
-    line('Skills asked that the CV has:', r.cv_has, 'has');
-    line('Skills asked, not in the CV:', r.cv_missing, 'miss');
+    if (r.skills) {
+      line('Skills fit:', String(r.skills).replace(/%?$/, '%') + (r.level ? ' · level: ' + r.level : ''), '');
+      line('His strong skills it asks for:', r.matches, 'has');
+      line('Gaps (asked, he is weak in):', r.gaps, 'miss');
+      line('CV:', r.cv_match, '');
+      line('Shown in the CV:', r.cv_has, 'has');
+      line('Add to the CV (he has it, the CV does not say it):', r.cv_missing, 'miss');
+    } else {
+      line('CV match:', r.cv_match, '');
+      line('Skills asked that the CV has:', r.cv_has, 'has');
+      line('Skills asked, not in the CV:', r.cv_missing, 'miss');
+    }
     mid.append(s);
   }
 
@@ -490,7 +520,7 @@ $('applynow').onclick = () => {
 };
 $('exp').onclick = () => {
   const cols = ['date_found', 'score', 'title', 'company', 'company_country', 'employer_tier', 'matched_good_to_have', 'location',
-                'location_bucket', 'source', 'url', 'cv_variant', 'cv_match', 'cv_has', 'cv_missing', 'pay', 'perks', 'reason', 'status', 'applied_on', 'notes', 'ad_excerpt'];
+                'location_bucket', 'source', 'url', 'cv_variant', 'cv_match', 'cv_has', 'cv_missing', 'skills', 'matches', 'gaps', 'level', 'distance', 'highlight', 'experience', 'pay', 'perks', 'reason', 'status', 'applied_on', 'notes', 'ad_excerpt'];
   const cell = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const lines = [cols.join(',')].concat(D.rows.map(r => {
     const m = marks[r.url] || {};
@@ -500,8 +530,8 @@ $('exp').onclick = () => {
   const a = el('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv'}));
   a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
-['q', 'min', 'sort', 'when', 'onlyauto'].forEach(id => $(id).addEventListener('input', render));
-$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false;
+['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf'].forEach(id => $(id).addEventListener('input', render));
+$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false;
   Object.values(facets).forEach(s => s.clear()); facetsAll();
   render(); };
 $('ftoggle').onclick = () => $('aside').classList.toggle('show');

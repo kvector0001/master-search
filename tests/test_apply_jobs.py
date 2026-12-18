@@ -70,6 +70,7 @@ def test_auto_pick_rules():
     from jobhunter import score
     from test_collect import PREFS, job
     prefs = PREFS.model_copy(deep=True)
+    prefs.apply.auto_pick.min_score, prefs.apply.auto_pick.min_cv_match = 60, 50   # the rules, not his values
     good = job(title="Engineering Manager")
     good.source, good.apply_how = "naukri", "one-click"
     v = score.Verdict(score=70, top_title=True, cv_share=0.8)

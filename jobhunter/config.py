@@ -78,7 +78,7 @@ class Settings(Strict):
     rate_limits: RateLimits
     naukri: NaukriSettings = NaukriSettings()
     dealbreakers_for_all: list[Dealbreaker] = []
-    scoring_version: int = Field(default=1, ge=1, le=2)   # see score.py
+    scoring_version: int = Field(default=1, ge=1, le=3)   # see score.py; 3 needs a candidate `skills:` list
     fx_rates_date: str = ""
     fx_rates_to_inr: dict[str, float] = {}               # for showing stated pay in INR LPA   # added to every candidate's own dealbreakers
     google: Google
@@ -150,6 +150,9 @@ class NearHome(Strict):
     accept_areas: list[str] = []
     reject_areas: list[str] = []  # checked first
     other_in_city: Literal["flag_for_review", "reject", "accept"] = "flag_for_review"
+    # Map position of home (an area centre is enough), for the distance shown on each card.
+    home_lat: float | None = Field(default=None, ge=-90, le=90)
+    home_lon: float | None = Field(default=None, ge=-180, le=180)
 
     @model_validator(mode="after")
     def _some_area_allowed(self):
@@ -217,6 +220,9 @@ class Seniority(Strict):
     # For open-ended asks like "10+ years": too junior only below this. Blank = min_years_required.
     # ("5-10 years" is judged by its top, 10; "10+" means 10 or more, so it can deserve a lower bar.)
     min_years_open_ended: int | None = Field(default=None, ge=0)
+    # Strict floor on the LOWER end of what the ad asks: "8-12" or "10+" is dropped when this is 12.
+    # Blank = not used. (18 Dec 2026: PR - experience asked must start at 12 or more.)
+    min_years_lower_end: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _ordered(self):
@@ -312,6 +318,20 @@ class Preferences(Strict):
     compensation: Compensation
     apply: Apply
     screening_answers: dict[str, str | None] = {}
+    # Scoring 3: rating -> skill groups from config/skill_groups.yaml. 5 owns it ... 1 barely,
+    # -1 does not do it (a job built on it is dropped). Groups not listed count as unknown.
+    skills: dict[int, list[str]] = {}
+
+    @field_validator("skills")
+    @classmethod
+    def _ratings(cls, v):
+        if bad := sorted(k for k in v if not -1 <= k <= 5 or k == 0):
+            raise ValueError(f"ratings must be -1 or 1 to 5, got {bad}")
+        return v
+
+    def rated(self) -> dict[str, int]:
+        """Skill group (lower case) -> rating."""
+        return {name.strip().casefold(): r for r, names in self.skills.items() for name in names}
 
     @property
     def sheet_id(self) -> str | None:

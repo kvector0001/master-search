@@ -36,7 +36,7 @@ def load(root, cid=CID):
 def test_shipped_config(root):
     c = load(root)
     points = {r.id: r.points for r in c.prefs.good_to_have}
-    assert points["gulf_hq_employer"] == 15 and points["domain_match"] == 10
+    assert points["gulf_hq_employer"] == 10 and points["domain_match"] == 10
     near = c.prefs.location.near_home[0]
     assert c.prefs.location.remote and near.city == "bengaluru"
     assert near.other_in_city == "flag_for_review"
