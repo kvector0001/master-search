@@ -332,6 +332,12 @@ def _pay(settings: Settings, j: ats.Job, v) -> str:
     return p.shown() if p else ""
 
 
+def _pay_lpa(settings: Settings, j: ats.Job, v) -> str:
+    """Top of the stated pay in INR lakhs a year, as a number for the page's filters."""
+    p = extract.pay(f"{j.title}\n{j.description}", settings.fx_rates_to_inr, "remote" in (v.location_bucket or ""))
+    return f"{p.high_lpa:g}" if p else ""
+
+
 LEGAL = {"ltd", "limited", "pvt", "private", "llc", "inc", "pjsc", "psc", "plc", "co", "company",
          "group", "india", "corp", "corporation", "the"}
 
@@ -351,7 +357,7 @@ def _fill_countries(candidates: list[Candidate], jobs: list[ats.Job]) -> None:
 
 
 CSV_EXTRA = ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
-             "cv_missing", "experience", "pay", "perks", "skills", "matches", "gaps", "level", "distance",
+             "cv_missing", "experience", "pay", "pay_lpa", "perks", "skills", "matches", "gaps", "level", "distance",
              "highlight", "ad_excerpt"]
 
 
@@ -425,6 +431,7 @@ def _row(settings: Settings, c: Candidate, j: ats.Job, v, found_on: str) -> dict
             "_pick_ok": not score.auto_pick_ok(j, v, c.prefs), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
             "cv_has": v.cv_has, "cv_missing": v.cv_missing, "reason": v.reason, "status": "New",
             "experience": score.experience_text(j), "pay": _pay(settings, j, v),
+            "pay_lpa": _pay_lpa(settings, j, v),
             "perks": ", ".join(extract.perks(j.description)),
             "skills": v.skills, "matches": v.matches, "gaps": v.gaps, "level": v.level,
             "distance": distance.for_job(j, c, v.location_bucket),

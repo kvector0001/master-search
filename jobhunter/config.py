@@ -301,6 +301,30 @@ class Apply(Strict):
         return [s.lower() for s in v]
 
 
+class PageFilter(Strict):
+    """A person's own tick box on their page (18 Dec 2026). Every condition given must hold."""
+    name: str
+    note: str = ""
+    tiers: list[int] = []                 # employer tier, e.g. [1] for Gulf-HQ
+    gulf_remote: bool = False             # the green cards
+    places: list[str] = []                # location_bucket: remote, near home, check location
+    employer_countries: list[str] = []    # HQ country of the employer ("India", "UAE"...)
+    not_employer_countries: list[str] = []
+    sources: list[str] = []               # where it was found: naukri, linkedin, himalayas, greenhouse...
+    not_sources: list[str] = []
+    min_pay_lpa: float | None = None      # stated pay (top of the range) at least this
+    pay_above_expected_pct: float | None = None   # stated pay >= expected CTC + this %
+    max_km: float | None = None           # distance from home
+    skills_any: list[str] = []            # his strong skills the ad asks for (skill groups)
+    words_any: list[str] = []             # in the title or the ad text shown
+    title_any: list[str] = []
+    levels: list[str] = []                # words of the level: "next step", "same level"
+    min_score: int | None = None
+    no_gaps: bool = False
+    full_ad: bool = False                 # the whole ad was read
+    new_today: bool = False
+
+
 class Preferences(Strict):
     sheet_url: str | None = Field(
         default=None, pattern=r"^https://docs\.google\.com/spreadsheets/d/[\w-]+")
@@ -321,6 +345,7 @@ class Preferences(Strict):
     # Scoring 3: rating -> skill groups from config/skill_groups.yaml. 5 owns it ... 1 barely,
     # -1 does not do it (a job built on it is dropped). Groups not listed count as unknown.
     skills: dict[int, list[str]] = {}
+    page_filters: list[PageFilter] = []   # the person's own quick filters on their page
 
     @field_validator("skills")
     @classmethod

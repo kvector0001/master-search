@@ -103,6 +103,22 @@ def _companies(settings, c) -> list[dict]:
     return out
 
 
+def _page_filters(c) -> list[dict]:
+    """The person's own quick filters, with "x% above expected pay" turned into a figure."""
+    out = []
+    comp = getattr(getattr(c, "prefs", None), "compensation", None)
+    for f in getattr(getattr(c, "prefs", None), "page_filters", []):
+        d = f.model_dump(exclude_defaults=True)
+        if f.pay_above_expected_pct is not None:
+            base = comp and (comp.expected_ctc_inr_lpa or comp.min_ctc_inr_lpa)
+            if not base:
+                continue        # no expected pay to work from
+            d["min_pay_lpa"] = max(d.get("min_pay_lpa") or 0, round(base * (1 + f.pay_above_expected_pct / 100), 1))
+            d.pop("pay_above_expected_pct")
+        out.append(d)
+    return out
+
+
 def write(settings: Settings, c: Candidate) -> Path:
     path = settings.output(c.id) / "jobs.html"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -137,6 +153,7 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
     home = next((a for a in getattr(getattr(c.prefs, "location", None), "near_home", [])
                  if a.home_lat is not None and a.home_lon is not None), None)
     data["home"] = {"city": home.city.title(), "at": f"{home.home_lat},{home.home_lon}"} if home else None
+    data["filters"] = _page_filters(c)
     if public:
         data["autoapply"] = []
     # "<" escaped so no job text can close the <script> tag.

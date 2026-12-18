@@ -136,6 +136,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 
 <div class="wrap layout">
   <aside id="aside">
+    <div class="fgroup" id="g-my"><h4>My filters</h4><div id="f-my"></div></div>
     <div class="fgroup"><h4>Search</h4><input type="search" id="q" placeholder="Title, company, skill…"></div>
     <div class="fgroup"><h4>Minimum score</h4><div class="range"><input type="range" id="min" min="0" max="100" step="5" value="0"><b id="minv">0</b></div></div>
     <div class="fgroup"><h4>Show</h4><select class="btn" id="when" style="width:100%;margin-bottom:6px"><option value="">Found: any run</option><option value="latest">New in the latest run</option><option value="last5">New in the last 5 runs</option><option value="older">Found before the last 5 runs</option></select>
@@ -301,6 +302,45 @@ const facetsAll = () => { facetBox('place', val.place, v => PLACE[v] || nice(v))
   facetBox('source', val.source, nice); facetBox('why', val.why, nice); };
 facetsAll();
 
+// ----- the person's own quick filters (from their preferences file) -----
+const myOn = new Set();
+const km = r => { const m = (r.distance || '').match(/(\d+(?:\.\d+)?) km/); return m ? +m[1] : null; };
+const esc = w => w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const anyIn = (text, words) => words.some(w => new RegExp('(^|[^a-z])' + esc(w) + '([^a-z]|$)').test(text));
+function myMatch(f, r) {
+  const low = s => (s || '').toLowerCase();
+  if (f.tiers && !f.tiers.includes(+r.employer_tier)) return false;
+  if (f.gulf_remote && r.highlight !== 'gulf remote') return false;
+  if (f.places && !f.places.some(p => low(r.location_bucket).includes(low(p)))) return false;
+  if (f.employer_countries && !f.employer_countries.some(c => low(r.company_country) === low(c))) return false;
+  if (f.not_employer_countries && f.not_employer_countries.some(c => low(r.company_country) === low(c))) return false;
+  if (f.sources && !f.sources.some(x => low(r.source).includes(low(x)))) return false;
+  if (f.not_sources && f.not_sources.some(x => low(r.source).includes(low(x)))) return false;
+  if (f.min_pay_lpa != null && !(+r.pay_lpa >= f.min_pay_lpa)) return false;
+  if (f.max_km != null && !(km(r) != null && km(r) <= f.max_km)) return false;
+  if (f.skills_any && !anyIn(low(r.matches), f.skills_any)) return false;
+  if (f.words_any && !anyIn(low(r.title + ' ' + r.ad_excerpt), f.words_any)) return false;
+  if (f.title_any && !anyIn(low(r.title), f.title_any)) return false;
+  if (f.levels && !f.levels.some(l => low(r.level).includes(low(l)))) return false;
+  if (f.min_score != null && (+r.score || 0) < f.min_score) return false;
+  if (f.no_gaps && r.gaps) return false;
+  if (f.full_ad && /ONLY PART OF THE AD|AD TEXT NOT READ/.test(r.reason || '')) return false;
+  if (f.new_today && r.date_found !== D.latest) return false;
+  return true;
+}
+function myBox() {
+  const box = $('f-my'); box.replaceChildren();
+  const fs = D.filters || [];
+  $('g-my').style.display = fs.length ? '' : 'none';
+  fs.forEach((f, i) => {
+    const l = el('label', 'opt'), cb = el('input'); cb.type = 'checkbox'; cb.checked = myOn.has(i);
+    cb.onchange = () => { cb.checked ? myOn.add(i) : myOn.delete(i); render(); };
+    if (f.note) l.title = f.note;
+    l.append(cb, el('span', '', f.name), el('span', 'n', listed.filter(r => myMatch(f, r)).length)); box.append(l);
+  });
+}
+myBox();
+
 function visible() {
   const q = $('q').value.trim().toLowerCase(), min = +$('min').value, when = $('when').value;
   const last5 = (D.runs || [D.latest]).slice(0, 5);
@@ -308,6 +348,7 @@ function visible() {
   return D.rows.filter(r => {
     if (onlyAuto && !r.auto_pick) return false;
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
+    for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
     if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
     if (view === 'todo' && s) return false;
@@ -531,7 +572,7 @@ $('exp').onclick = () => {
   a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
 ['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf'].forEach(id => $(id).addEventListener('input', render));
-$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false;
+$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; myOn.clear(); myBox();
   Object.values(facets).forEach(s => s.clear()); facetsAll();
   render(); };
 $('ftoggle').onclick = () => $('aside').classList.toggle('show');
