@@ -1,0 +1,210 @@
+# Skills shown on each job: which the ad names, and which of those the CV has (17 Dec 2026).
+# One skill per line. Other spellings after "|" (matched as the same skill). Case does not matter.
+# Each candidate's boost_keywords and core_skills are added to this list automatically.
+# Short or ambiguous names (Go, R, C, Swift, SAFe) are left out on purpose: they match ordinary words
+# or other skills (SWIFT payments, "safe").
+
+# --- languages ---
+Java
+JavaScript|JS
+TypeScript
+Python
+Golang
+Scala
+Kotlin
+C++
+C#
+.NET|dotnet
+Rust
+Ruby
+PHP
+SQL
+PL/SQL
+Bash|shell scripting
+# --- frameworks ---
+Spring Boot|Spring
+Hibernate
+React|React.js|ReactJS
+Angular
+Vue|Vue.js
+Node.js|NodeJS
+Django
+Flask
+FastAPI
+GraphQL
+REST|REST API|RESTful
+gRPC
+# --- cloud and platforms ---
+AWS|Amazon Web Services
+Azure
+GCP|Google Cloud
+cloud
+cloud native|cloud-native
+cloud migration
+private cloud
+on-premise|on-premises|on-prem
+OpenShift
+VMware
+multi-cloud
+serverless
+Lambda
+# --- devops and reliability ---
+Kubernetes|k8s
+Docker
+containers
+Terraform
+Ansible
+Helm
+CI/CD|CICD
+Jenkins
+GitHub Actions
+GitLab
+DevOps
+SRE|site reliability
+observability
+Prometheus
+Grafana
+Datadog
+Splunk
+OpenTelemetry
+incident management
+infrastructure as code|IaC
+# --- architecture ---
+microservices
+distributed systems
+event-driven
+Kafka
+RabbitMQ
+API gateway
+system design
+solution architecture
+enterprise architecture
+domain-driven design|DDD
+high availability
+scalability
+modernization|modernisation
+legacy modernization
+mainframe
+# --- data ---
+PostgreSQL|Postgres
+MySQL
+Oracle
+MongoDB
+Cassandra
+Redis
+Elasticsearch
+DynamoDB
+Snowflake
+Databricks
+Spark|Apache Spark
+Hadoop
+Airflow
+dbt
+ETL
+data pipeline|data pipelines
+data warehouse|data warehousing
+data lake
+data engineering
+data governance
+data modeling|data modelling
+big data
+# --- AI ---
+machine learning|ML
+deep learning
+AI
+GenAI|generative AI
+LLM|LLMs|large language models
+agentic AI|AI agents
+RAG|retrieval-augmented generation
+NLP
+MLOps
+PyTorch
+TensorFlow
+prompt engineering
+computer vision
+# --- security ---
+security
+cybersecurity
+IAM|identity and access management
+OAuth
+zero trust
+PCI DSS|PCI-DSS|PCI
+SOC 2|SOC2
+ISO 27001
+encryption
+DevSecOps
+# --- finance, banking, payments ---
+payments
+payment gateway|payment gateways
+card payments
+core banking
+digital banking
+transaction banking
+cash management
+treasury
+trade finance
+lending
+wealth management
+ISO 20022
+SWIFT
+SEPA
+real-time payments|instant payments
+UPI
+open banking
+fraud
+risk management
+regulatory reporting
+AML|anti-money laundering
+KYC
+fintech
+FLEXCUBE
+Finacle
+Temenos|T24
+# --- engineering leadership and delivery ---
+engineering management
+people management
+hiring
+mentoring
+stakeholder management
+agile
+Scrum
+Kanban
+SDLC
+program management|programme management
+project management
+product management
+roadmap
+budget|budgeting
+vendor management
+offshore
+technical strategy
+digital transformation
+# --- analytics, BI, planning (supply chain) ---
+Power BI|PowerBI
+Tableau
+Looker
+Qlik
+Excel
+DAX
+business intelligence|BI
+analytics
+dashboards|dashboarding
+KPI|KPIs
+forecasting
+demand planning
+supply planning
+supply chain
+inventory
+S&OP|sales and operations planning
+merchandise planning
+replenishment
+SAP
+SAP IBP
+SAP APO
+Blue Yonder
+o9
+Kinaxis
+statistical modeling|statistical modelling
+retail
+e-commerce|ecommerce
+consumer goods|FMCG|CPG

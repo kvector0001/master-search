@@ -1,0 +1,66 @@
+# Global settings shared by all candidates
+
+candidates_folder: DATA            # each candidate is DATA/<name>/
+
+# Job database and browser logins. Must be outside OneDrive. (Not "data": Windows treats that as DATA.)
+runtime_folder: "%LOCALAPPDATA%/MasterSearch"
+
+active_candidates:
+  - PR-MS
+  - Vector-MS
+
+schedule:
+  collect_daily_at: "08:00"       # IST, Task Scheduler "Master Search - collect" runs run_collect.bat
+  apply_daily_at: "19:00"         # processes rows marked "Apply" in the sheet
+
+sources:
+  company_portals: true
+  naukri: true
+  naukri_gulf: false              # no relocation -> Gulf-based boards off
+  bayt: false
+  linkedin: true                  # collect only; applying stays manual
+  gulftalent: false
+  email_alerts: true              # job-alert emails in the candidate's alert inbox (read-only); Hirist so far
+  himalayas: true                 # remote-only board, public jobs API (added 17 Dec 2026)
+  weworkremotely: true            # remote-only board, public RSS feeds (added 17 Dec 2026)
+
+rate_limits:
+  page_delay_seconds: [4, 9]      # random delay range between page loads
+  max_pages_per_source: 10
+
+# Roles no candidate wants. Added to each candidate's own `dealbreakers` (17 Dec 2026).
+# Rupees per unit, to show stated pay as INR LPA on the jobs page (17 Dec 2026: ECB rates via
+# frankfurter.app; Gulf currencies from their fixed USD rates). Update every month or two.
+fx_rates_date: "2026-12-17"
+fx_rates_to_inr:
+  USD: 92.30
+  EUR: 98.86
+  GBP: 117.91
+  SGD: 70.91
+  CAD: 63.93
+  AUD: 59.44
+  CHF: 106.28
+  AED: 25.13
+  SAR: 24.61
+  QAR: 25.36
+  BHD: 245.48
+  OMR: 240.05
+  KWD: 300.16
+
+# 1 = old scoring; 2 = weighted scoring (score.py), switched on 17 Dec 2026 after the blind review.
+scoring_version: 2
+
+dealbreakers_for_all:
+  - name: recruiting role
+    title_has: [talent acquisition, TA manager, recruiter]
+
+naukri:                           # searched in each candidate's own logged-in Edge profile
+  pages_per_search: 2             # per job title and place (20 jobs a page)
+  job_age_days: 3                 # only jobs posted in the last 3 days
+  max_ads_per_run: 25             # full ads opened per candidate per run
+
+google:
+  service_account_file: "%LOCALAPPDATA%/MasterSearch/google-service-account.json"
+  sheet_columns: [date_found, score, title, company, company_country, employer_tier, matched_good_to_have, location, location_bucket,
+                  source, url, cv_variant, reason, cover_note, status, applied_on, notes]
+  status_values: [New, Apply, Applied, Skip, Interview, Rejected]

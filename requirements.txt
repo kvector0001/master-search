@@ -1,0 +1,16 @@
+# Phase 1 (config). Later phases add their own packages here.
+pydantic>=2.9
+PyYAML>=6.0
+python-dotenv>=1.0
+pytest>=8.0
+
+# Phase 6 (Google Sheet)
+gspread>=6.1
+google-auth>=2.35
+
+# Phase 2 (company portals)
+httpx>=0.27
+
+# Phase 7 (Naukri, login). Drives the installed Microsoft Edge (channel="msedge"), so no browser download.
+playwright>=1.48
+cryptography>=42

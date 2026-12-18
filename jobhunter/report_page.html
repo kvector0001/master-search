@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>__TITLE__</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1b2130;--mute:#5f6b7d;--faint:#8a94a6;--line:#e3e6eb;--acc:#2754c5;--accbg:#eaf0ff;
+--hi:#0f7a43;--hibg:#e4f5ec;--mid:#8a5300;--midbg:#fff2d9;--lo:#4b5563;--lobg:#eef0f3;--bad:#b42318;--badbg:#fdecea}
+@media (prefers-color-scheme:dark){:root{--bg:#121418;--card:#1b1e24;--ink:#e7e9ee;--mute:#a3adbd;--faint:#7d8798;--line:#2b3039;
+--acc:#86a8ff;--accbg:#1f2a44;--hi:#6fd19b;--hibg:#16352a;--mid:#f0c060;--midbg:#3a2d10;--lo:#c3c8d0;--lobg:#2a2e36;--bad:#ff8a80;--badbg:#3b1d1b}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--acc)}button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+
+/* top */
+.top{background:var(--card);border-bottom:1px solid var(--line)}
+.top .wrap{padding-top:22px;padding-bottom:18px}
+h1{font-size:24px;line-height:1.2;margin:0}
+.lede{color:var(--mute);margin:6px 0 0;max-width:820px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:16px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg);cursor:pointer;text-align:left}
+.stat:hover{border-color:var(--acc)}.stat b{display:block;font-size:22px;line-height:1.2}.stat span{color:var(--mute);font-size:12.5px}
+.stat.on{border-color:var(--acc);background:var(--accbg)}
+details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
+details.box>summary::-webkit-details-marker{display:none}
+details.box>summary::before{content:"▸ ";color:var(--faint)}details.box[open]>summary::before{content:"▾ "}
+.boxbody{padding:0 16px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px}
+.boxbody h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);margin:6px 0 4px}
+.boxbody p,.boxbody ul{margin:0;color:var(--mute)}.boxbody ul{padding-left:18px}
+.steps{counter-reset:s;list-style:none;padding:0!important}.steps li{counter-increment:s;margin:0 0 6px;padding-left:28px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;display:grid;place-items:center}
+
+/* layout */
+.layout{display:grid;grid-template-columns:250px 1fr;gap:22px;padding-top:18px;padding-bottom:70px}
+aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto;padding-right:4px}
+.fgroup{margin-bottom:16px}.fgroup h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--faint)}
+.fgroup input[type=search],.fgroup select{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.opt{display:flex;align-items:center;gap:7px;padding:2px 0;cursor:pointer;color:var(--mute)}.opt input{margin:0}
+.opt .n{margin-left:auto;color:var(--faint);font-size:12px}
+.range{display:flex;align-items:center;gap:8px}.range input{flex:1}
+.reset{background:none;border:0;color:var(--acc);cursor:pointer;padding:0}
+.resulthead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.resulthead h2{font-size:17px;margin:0}.resulthead .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{text-decoration:none;display:inline-block;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 11px;cursor:pointer}
+.btn:hover{border-color:var(--acc)}.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn.on-applied{background:var(--hibg);color:var(--hi);border-color:var(--hi)}.btn.on-skip{background:var(--lobg)}
+.btn.on-pick{background:#fff4e0;color:var(--mid);border-color:var(--mid)}
+.colinks{font-size:12px;margin-top:3px}.colinks a{color:var(--acc);margin-right:10px;text-decoration:none}.colinks a:hover{text-decoration:underline}
+.colinks .rating{color:var(--hi);font-weight:600}.chip.auto{border-color:#6b3fa0;color:#6b3fa0;font-weight:600}.toolsays{font-size:12px;margin-top:6px;padding:4px 8px;border-radius:6px;background:var(--lobg)}
+.group{margin:18px 0 8px;font-size:13px;font-weight:700;color:var(--mute);border-bottom:1px solid var(--line);padding-bottom:4px}
+
+/* job card */
+.job{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:grid;grid-template-columns:64px 1fr 132px;gap:14px}
+.job.done{opacity:.6}.job:target{outline:2px solid var(--acc)}
+.score{border-radius:10px;text-align:center;padding:8px 2px;height:max-content}
+.score b{display:block;font-size:22px;line-height:1.1}.score span{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.s-hi{background:var(--hibg);color:var(--hi)}.s-mid{background:var(--midbg);color:var(--mid)}.s-lo{background:var(--lobg);color:var(--lo)}.s-drop{background:var(--badbg);color:var(--bad)}
+.title{font-weight:650;font-size:16px;color:var(--ink);text-decoration:none;line-height:1.3}.title:hover{color:var(--acc);text-decoration:underline}
+.new{display:inline-block;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:2px}
+.meta{color:var(--mute);margin-top:3px}.meta b{color:var(--ink);font-weight:600}
+.chips{margin-top:6px}.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin:0 4px 4px 0;font-size:12px;color:var(--mute)}
+.chip.good{border-color:var(--hi);color:var(--hi)}.chip.pay{border-color:#1f5fa8;color:#1f5fa8;font-weight:600}.chip.perk{border-style:dashed}.chip.warn{border-color:var(--mid);color:var(--mid)}
+.skills{margin-top:6px;font-size:13px;line-height:1.5}.skills b{font-weight:600;color:var(--mute)}.skills .has{color:var(--hi)}.skills .miss{color:var(--mid)}
+.desc{color:var(--mute);margin-top:6px;font-size:13.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.desc.open{display:block}.more{background:none;border:0;color:var(--acc);cursor:pointer;padding:0;font-size:12.5px}
+.why{margin-top:8px;font-size:12.5px}.why summary{cursor:pointer;color:var(--acc);width:max-content}
+.points{margin:6px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:1fr auto;gap:2px 14px;max-width:520px}
+.points li{display:contents}.points .p{color:var(--hi);font-weight:600;text-align:right}.points .lbl{color:var(--mute)}
+.dropwhy{margin-top:6px;background:var(--badbg);color:var(--bad);border-radius:6px;padding:4px 8px;font-size:12.5px;width:max-content;max-width:100%}
+textarea{width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--bg);resize:vertical;min-height:32px;font-size:13px}
+.acts{display:flex;flex-direction:column;gap:7px}.acts .btn{width:100%;text-align:center}
+.stamp{font-size:11.5px;color:var(--faint);text-align:center}
+.empty{color:var(--mute);text-align:center;padding:60px 20px;background:var(--card);border:1px dashed var(--line);border-radius:12px}
+
+/* companies table */
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.ok{color:var(--hi)}.quiet{color:var(--mute)}.no{color:var(--bad)}
+
+.nudge{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg)}
+.nudge.due{border-color:var(--mid);background:var(--midbg)}.nudge b{font-weight:650}.nudge .sub2{color:var(--mute);font-size:12.5px}
+.filtersToggle{display:none}
+@media (max-width:860px){table{display:block;overflow-x:auto;max-width:100%}.layout{grid-template-columns:minmax(0,1fr)}main{min-width:0}.resulthead{flex-wrap:wrap}aside{position:static;max-height:none;display:none}aside.show{display:block}
+.filtersToggle{display:inline-block}.job{grid-template-columns:52px minmax(0,1fr)}.job>*{min-width:0}.job .chip,.job .title,.job .meta,.job .lbl,.job .desc{overflow-wrap:anywhere}.chip{white-space:normal}.acts{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.acts .stamp{display:none}}
+</style></head><body>
+
+<section class="top"><div class="wrap">
+  <h1 id="h"></h1>
+  <p class="lede" id="lede"></p>
+  <div class="stats" id="stats"></div>
+  <div class="nudge" id="nudge" hidden></div>
+
+  <details class="box" id="howbox">
+    <summary>How to use this page</summary>
+    <div class="boxbody">
+      <div><h3>Daily routine (10 minutes)</h3>
+        <ol class="steps">
+          <li>Start with <b>To review</b>: best matches are at the top.</li>
+          <li>Read the short description and <b>Why … points</b>. Click <b>Open job</b> to see the full ad.</li>
+          <li>Click <b>Mark applied</b> once you apply, or <b>Skip</b> if it is not for you. It moves out of the list.</li>
+          <li>Use the notes box for referrals, follow-up dates or questions.</li>
+        </ol></div>
+      <div><h3>What the score means</h3>
+        <ul>
+          <li><b>60 and above</b>: best matches, look at these first.</li>
+          <li><b>50–59</b>: possible matches, worth a quick look.</li>
+          <li>Points: role fit 35, preferences 30 (remote, employer, pay, field), CV match 20, experience asked 15, minus penalties. Open <b>Why … points</b> on a card for the details.</li>
+          <li><b>CV match</b> shows which CV fits the ad best, the skills asked that the CV has, and those it lacks.</li>
+          <li>Jobs applied to by the 7 pm apply run (Naukri, iimjobs, Hirist) move to <b>Applied</b> by themselves.</li>
+          <li><b>Auto-picks</b>: up to 5 a day that meet every rule (score, full ad read, top title, no minus points, CV match, one-click).
+              In the trial week they are only tagged <i>Would auto-apply</i>. Once switched on, click <b>Don't apply</b> and <b>Save apply list</b> to stop one.</li>
+          <li>Jobs under the minimum score, or failing a rule (wrong place, too junior, other language), are under <b>Dropped by rules</b>, in case the rules got one wrong.</li>
+        </ul></div>
+      <div><h3>Good to know</h3>
+        <ul>
+          <li>Your marks and notes are saved in this browser on this device only.</li>
+          <li><b>Export CSV</b> downloads everything, with your marks, for Excel or Google Sheets.</li>
+          <li>Press <b>/</b> to jump to search.</li>
+        </ul></div>
+    </div>
+  </details>
+
+  <details class="box">
+    <summary>What this search looks for</summary>
+    <div class="boxbody" id="criteria"></div>
+  </details>
+
+  <details class="box">
+    <summary id="cosum">Companies checked</summary>
+    <div style="padding:0 16px 14px;overflow:auto" id="cotable"></div>
+  </details>
+</div></section>
+
+<div class="wrap layout">
+  <aside id="aside">
+    <div class="fgroup"><h4>Search</h4><input type="search" id="q" placeholder="Title, company, skill…"></div>
+    <div class="fgroup"><h4>Minimum score</h4><div class="range"><input type="range" id="min" min="0" max="100" step="5" value="0"><b id="minv">0</b></div></div>
+    <div class="fgroup"><h4>Show</h4><select class="btn" id="when" style="width:100%;margin-bottom:6px"><option value="">Found: any run</option><option value="latest">New in the latest run</option><option value="last5">New in the last 5 runs</option><option value="older">Found before the last 5 runs</option></select>
+      <label class="opt"><input type="checkbox" id="onlyauto"> Auto-picks only</label></div>
+    <div class="fgroup"><h4>Place</h4><div id="f-place"></div></div>
+    <div class="fgroup"><h4>Role / CV</h4><div id="f-cv"></div></div>
+    <div class="fgroup"><h4>Company</h4><div id="f-company"></div></div>
+    <div class="fgroup"><h4>Source</h4><div id="f-source"></div></div>
+    <div class="fgroup" id="g-why"><h4>Why dropped</h4><div id="f-why"></div></div>
+    <button class="reset" id="reset">Clear all filters</button>
+  </aside>
+
+  <main>
+    <div class="resulthead">
+      <h2 id="rh"></h2>
+      <div class="tools">
+        <button class="btn filtersToggle" id="ftoggle">Filters</button>
+        <select class="btn" id="sort">
+          <option value="score">Best match first</option><option value="new">Newest first</option><option value="co">By company</option>
+        </select>
+        <button class="btn" id="napply" title="Save the jobs you picked for auto-apply to Downloads; the 7 pm run applies to them">Save apply list (<span id="ncount">0</span>)</button>
+        <button class="btn primary" id="applynow" title="Save the apply list and start applying now (Edge asks to open Master Search)">Apply now</button>
+        <button class="btn" id="exp" title="Download all jobs with your marks and notes">Export CSV</button>
+      </div>
+    </div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const KEY = 'mastersearch:' + D.candidate;
+const marks = JSON.parse(localStorage.getItem(KEY) || '{}');      // url -> {status, on, note, opened}
+const save = () => localStorage.setItem(KEY, JSON.stringify(marks));
+// Jobs the Naukri apply run applied to, or found already applied on Naukri, count as applied.
+// Only once: after that the person's own mark (even un-marking) wins.
+for (const r of D.rows) if (r.tool_status === 'Applied' && !('status' in (marks[r.url] || {})))
+  marks[r.url] = {...(marks[r.url] || {}), status: 'Applied', on: r.tool_on, by: 'apply run'};
+save();
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const safe = u => /^https?:\/\//i.test(u) ? u : '#';
+const st = r => (marks[r.url] || {}).status || '';
+const nice = s => (s || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const cvName = v => (v || '').split(/[\\/]/).pop().replace(/\.\w+$/, '').replace(/_/g, ' ');
+const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) : '';
+const PLACE = {'near home': 'Near home', 'check location': 'City, area not stated', 'remote': 'Remote'};
+const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['new', 'New today', 'found in the latest run'],
+               ['Applied', 'Applied', 'marked applied'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
+let view = 'todo';
+const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
+const dropWhy = r => !r.dropped ? '' : ((r.reason || '').split('; ')[0].replace(/^-?DROPPED:\s*/, '')
+  .replace(/^asks .*/, 'experience asked is outside your range').replace(/^score below .*/, 'score below the minimum')
+  .replace(/^(language|dealbreaker): .*/, '$1') || 'other');
+const offTitle = r => dropWhy(r) === 'title not in your roles';
+const listed = D.rows.filter(r => !r.dropped);
+
+// ----- header -----
+$('h').textContent = 'Job shortlist for ' + D.name;
+const companiesWithJobs = new Set(listed.map(r => r.company)).size;
+$('lede').textContent = D.rows.length
+  ? `${listed.length} matching jobs from ${companiesWithJobs} companies, found on job boards, alert emails and company career sites, and scored against ${D.name.split(' ')[0]}'s profile. Last search: ${fmtDate(D.latest)}. Page updated ${D.built}.`
+  : `No jobs yet. Page updated ${D.built}.`;
+if (!localStorage.getItem(KEY + ':seen')) { $('howbox').open = true; localStorage.setItem(KEY + ':seen', '1'); }
+
+function counts() {
+  const c = {todo: 0, new: 0, Applied: 0, Skip: 0, dropped: 0};
+  for (const r of D.rows) {
+    if (r.dropped) { c.dropped++; continue; }
+    const s = st(r); if (s) c[s]++; else c.todo++;
+    if (!s && r.date_found === D.latest) c.new++;
+  }
+  return c;
+}
+function stats() {
+  const c = counts(), box = $('stats'); box.replaceChildren();
+  for (const [k, label, hint] of VIEWS) {
+    const b = el('button', 'stat' + (k === view ? ' on' : ''));
+    b.append(el('b', '', c[k]), el('span', '', `${label} · ${hint}`));
+    b.onclick = () => { view = k; facetsAll(); render(); window.scrollTo({top: $('aside').offsetTop - 10}); };
+    box.append(b);
+  }
+}
+
+// ----- Naukri profile reminder (only reminds; the tool never edits the profile) -----
+(function nudge() {
+  if (!D.naukri) return;
+  const K = KEY + ':naukri_profile_updated', box = $('nudge'), EVERY = 3;
+  function draw() {
+    const last = localStorage.getItem(K);
+    const days = last ? Math.floor((Date.now() - new Date(last + 'T00:00')) / 864e5) : null;
+    const due = days === null || days >= EVERY;
+    box.hidden = false; box.className = 'nudge' + (due ? ' due' : ''); box.replaceChildren();
+    const txt = el('div');
+    txt.append(el('b', '', due ? 'Update the Naukri profile today' : 'Naukri profile is fresh'),
+               el('div', 'sub2', (days === null ? 'Last update not recorded yet. '
+                 : `Last updated ${days === 0 ? 'today' : days + (days === 1 ? ' day' : ' days') + ' ago'}. `)
+                 + 'A small real change (re-upload the CV, tweak the headline or a skill) every ' + EVERY + ' days keeps it near the top for recruiters.'));
+    const open = el('a', 'btn', 'Open Naukri profile ↗'); open.href = 'https://www.naukri.com/mnjuser/profile';
+    open.target = '_blank'; open.rel = 'noopener noreferrer';
+    const done = el('button', 'btn primary', 'I updated it today');
+    done.onclick = () => { localStorage.setItem(K, new Date().toISOString().slice(0, 10)); draw(); };
+    box.append(txt, open, done);
+  }
+  draw();
+})();
+
+// ----- criteria + companies -----
+(function criteria() {
+  const C = D.criteria || {}, box = $('criteria');
+  const sec = (h, nodes) => { const d = el('div'); d.append(el('h3', '', h), ...nodes); box.append(d); };
+  if (C.roles) for (const r of C.roles) sec(`${r.name} (CV: ${r.cv})`, [el('p', '', r.titles.join(', '))]);
+  if (C.places) { const u = el('ul'); C.places.forEach(p => u.append(el('li', '', p))); sec('Where', [u]); }
+  const rules = el('ul');
+  if (C.years) rules.append(el('li', '', 'Experience: ' + C.years));
+  if (C.languages) rules.append(el('li', '', 'Languages: ' + C.languages + ' only'));
+  if (C.excluded && C.excluded.length) rules.append(el('li', '', 'Never: ' + C.excluded.join(', ')));
+  if (C.min_ctc) rules.append(el('li', '', `Salary: ${C.min_ctc} LPA or more (most ads do not state it)`));
+  if (C.min_score) rules.append(el('li', '', `Listed from score ${C.min_score}`));
+  if (rules.children.length) sec('Rules', [rules]);
+  if (C.bonus && C.bonus.length) { const u = el('ul'); C.bonus.forEach(b => u.append(el('li', '', nice(b)))); sec('Bonus points', [u]); }
+})();
+(function companies() {
+  const rows = D.companies || [];
+  const jobsBy = {}; listed.forEach(r => jobsBy[r.company] = (jobsBy[r.company] || 0) + 1);
+  const label = {useful: ['Read: has matching jobs', 'ok'], quiet: ['Read: nothing matching yet', 'quiet'],
+                 blocked: ['Site refuses automated reading', 'no'], unsupported: ['Cannot read this site yet', 'no'],
+                 error: ['Read failed, retrying', 'no'], 'not read yet': ['Not read yet', 'quiet']};
+  const read = rows.filter(r => r.outcome === 'useful' || r.outcome === 'quiet').length;
+  $('cosum').textContent = `Companies checked: ${read} of ${rows.length} read automatically, the rest need a manual look`;
+  if (!rows.length) { $('cotable').textContent = 'No company list.'; return; }
+  const t = el('table'), h = el('tr');
+  ['Company', 'Listed jobs', 'Status', 'Details', 'Next check'].forEach(x => h.append(el('th', '', x)));
+  t.append(h);
+  const order = {useful: 0, quiet: 1, error: 2, blocked: 3, unsupported: 4};
+  rows.sort((a, b) => (order[a.outcome] ?? 5) - (order[b.outcome] ?? 5) || a.company.localeCompare(b.company));
+  for (const r of rows) {
+    const tr = el('tr'), [txt, cls] = label[r.outcome] || [r.outcome, 'quiet'];
+    tr.append(el('td', '', r.company + (r.country ? ` (${r.country})` : '')), el('td', '', jobsBy[r.company] || '–'),
+              el('td', cls, txt), el('td', 'quiet', r.detail), el('td', 'quiet', fmtDate(r.next)));
+    t.append(tr);
+  }
+  $('cotable').append(t);
+})();
+
+// ----- filters -----
+function facetBox(key, valueOf, labelOf) {
+  const box = $('f-' + key); box.replaceChildren();
+  const base = key === 'why' ? D.rows : view === 'dropped' ? D.rows.filter(r => r.dropped) : listed;
+  const n = {}; for (const r of base) { const v = valueOf(r); if (v) n[v] = (n[v] || 0) + 1; }
+  const vals = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+  if (!vals.length) { box.append(el('div', 'opt', '–')); return; }
+  for (const v of vals) {
+    const l = el('label', 'opt'), cb = el('input'); cb.type = 'checkbox'; cb.checked = facets[key].has(v);
+    cb.onchange = () => { cb.checked ? facets[key].add(v) : facets[key].delete(v); render(); };
+    l.append(cb, el('span', '', labelOf ? labelOf(v) : v), el('span', 'n', n[v])); box.append(l);
+  }
+}
+const val = {place: r => r.location_bucket, cv: r => r.cv_variant, company: r => r.company, source: r => r.source, why: dropWhy};
+const facetsAll = () => { facetBox('place', val.place, v => PLACE[v] || nice(v)); facetBox('cv', val.cv, cvName); facetBox('company', val.company);
+  facetBox('source', val.source, nice); facetBox('why', val.why, nice); };
+facetsAll();
+
+function visible() {
+  const q = $('q').value.trim().toLowerCase(), min = +$('min').value, when = $('when').value;
+  const last5 = (D.runs || [D.latest]).slice(0, 5);
+  const onlyAuto = $('onlyauto').checked;
+  return D.rows.filter(r => {
+    if (onlyAuto && !r.auto_pick) return false;
+    if (view === 'dropped' ? !r.dropped : r.dropped) return false;
+    const s = st(r);
+    if (view === 'todo' && s) return false;
+    if (view === 'new' && (s || r.date_found !== D.latest)) return false;
+    if ((view === 'Applied' || view === 'Skip') && s !== view) return false;
+    if ((+r.score || 0) < min) return false;
+    if (when === 'latest' && r.date_found !== D.latest) return false;
+    if (when === 'last5' && !last5.includes(r.date_found)) return false;
+    if (when === 'older' && last5.includes(r.date_found)) return false;
+    for (const k in facets) if (facets[k].size && (k !== 'why' || r.dropped) && !facets[k].has(val[k](r))) return false;
+    return !q || [r.title, r.company, r.location, r.reason, r.ad_excerpt, r.matched_good_to_have, r.perks, r.pay, (marks[r.url] || {}).note]
+      .join(' ').toLowerCase().includes(q);
+  });
+}
+
+// ----- cards -----
+function points(reason) {
+  const ul = el('ul', 'points');
+  for (const part of (reason || '').split('; ')) {
+    if (!part || part.startsWith('DROPPED')) continue;
+    const m = part.match(/^(.*) ([+-]\d+)$/), li = el('li');
+    li.append(el('span', 'lbl', nice(m ? m[1] : part)), el('span', 'p', m ? m[2] : ''));
+    ul.append(li);
+  }
+  return ul;
+}
+function mark(r, status) {
+  const m = marks[r.url] || (marks[r.url] = {});
+  m.status = m.status === status ? '' : status;
+  m.on = m.status ? new Date().toISOString().slice(0, 10) : '';
+  delete m.by;    // now the person's own mark, not the apply run's
+  save(); render();
+}
+function card(r) {
+  const n = +r.score || 0, m = marks[r.url] || {};
+  const box = el('article', 'job' + (st(r) ? ' done' : ''));
+  const sc = el('div', 'score ' + (r.dropped ? 's-drop' : n >= 60 ? 's-hi' : n >= 50 ? 's-mid' : 's-lo'));
+  sc.append(el('b', '', n), el('span', '', r.dropped ? 'dropped' : n >= 60 ? 'best' : n >= 50 ? 'possible' : 'weak'));
+  box.append(sc);
+
+  const mid = el('div');
+  const a = el('a', 'title', r.title); a.href = safe(r.url); a.target = '_blank'; a.rel = 'noopener noreferrer';
+  a.onclick = () => { (marks[r.url] ||= {}).opened = true; save(); };
+  mid.append(a);
+  if (!r.dropped && r.date_found === D.latest) mid.append(el('span', 'new', 'NEW'));
+  const meta = el('div', 'meta'); const co = el('b', '', r.company);
+  meta.append(co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found), 'via ' + nice(r.source)].join(' · '));
+  mid.append(meta);
+  mid.append(companyLinks(r));
+
+  const chips = el('div', 'chips');
+  if (r.auto_pick) chips.append(el('span', 'chip auto', r.auto_pick === 'on'
+      ? (m.veto ? 'Auto-pick: you said don\'t apply' : 'Auto-apply at 7 pm') : 'Would auto-apply (trial week)'));
+  if (r.location_bucket) chips.append(el('span', 'chip' + (r.location_bucket === 'check location' ? ' warn' : ''), PLACE[r.location_bucket] || nice(r.location_bucket)));
+  if (r.cv_variant) chips.append(el('span', 'chip', 'CV: ' + cvName(r.cv_variant)));
+  if (r.employer_tier && r.employer_tier != 3) chips.append(el('span', 'chip good', 'Employer tier ' + r.employer_tier));
+  for (const g of (r.matched_good_to_have || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip good', nice(g)));
+  if (/AD TEXT NOT READ/.test(r.reason || '')) chips.append(el('span', 'chip warn', 'Full ad not read, open it'));
+  if (r.apply_how) chips.append(el('span', 'chip' + (r.apply_how === 'one-click' ? ' good' : ''), nice(r.source) + ': ' + r.apply_how));
+  if (r.pay) chips.append(el('span', 'chip pay', 'Pay: ' + r.pay));
+  for (const p of (r.perks || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip perk', p));
+  mid.append(chips);
+  if (r.tool_status) mid.append(el('div', 'toolsays', `Apply run, ${fmtDate(r.tool_on)}: ${r.tool_status}${r.tool_detail ? ' (' + r.tool_detail + ')' : ''}`));
+  if (r.cv_match || r.cv_has || r.cv_missing) {
+    const s = el('div', 'skills');
+    const line = (label, text, cls) => { if (!text) return; const d = el('div'); d.append(el('b', '', label + ' '), el('span', cls, text)); s.append(d); };
+    line('CV match:', r.cv_match, '');
+    line('Skills asked that the CV has:', r.cv_has, 'has');
+    line('Skills asked, not in the CV:', r.cv_missing, 'miss');
+    mid.append(s);
+  }
+
+  if (r.dropped) {
+    const why = (r.reason || '').split('; ')[0].replace(/^-?DROPPED:\s*/, '');
+    mid.append(el('div', 'dropwhy', 'Dropped because: ' + why));
+  }
+  if (r.ad_excerpt) {
+    const d = el('div', 'desc', r.ad_excerpt); mid.append(d);
+    const more = el('button', 'more', 'Show more'); more.onclick = () => { d.classList.toggle('open'); more.textContent = d.classList.contains('open') ? 'Show less' : 'Show more'; };
+    mid.append(more);
+  }
+  const why = el('details', 'why'); why.append(el('summary', '', `Why ${n} points`), points(r.reason)); mid.append(why);
+  const note = el('textarea'); note.placeholder = 'Notes: referral, contact, follow-up date…'; note.value = m.note || '';
+  note.onchange = () => { (marks[r.url] ||= {}).note = note.value; save(); };
+  mid.append(note);
+  box.append(mid);
+
+  const acts = el('div', 'acts');
+  const o = el('a', 'btn primary', 'Open job ↗'); o.href = safe(r.url); o.target = '_blank'; o.rel = 'noopener noreferrer';
+  o.onclick = a.onclick;
+  const ap = el('button', 'btn' + (m.status === 'Applied' ? ' on-applied' : ''), m.status === 'Applied' ? '✓ Applied' : 'Mark applied');
+  ap.onclick = () => mark(r, 'Applied');
+  const sk = el('button', 'btn' + (m.status === 'Skip' ? ' on-skip' : ''), m.status === 'Skip' ? '✕ Skipped' : 'Skip');
+  sk.onclick = () => mark(r, 'Skip');
+  acts.append(o, ap, sk);
+  if (r.auto_pick === 'on' && r.tool_status !== 'Applied') {
+    const vt = el('button', 'btn' + (m.veto ? ' on-skip' : ''), m.veto ? '✕ Won\'t auto-apply' : 'Don\'t apply');
+    vt.title = 'Stops the 7 pm run applying to this job. Then click Save apply list.';
+    vt.onclick = () => { (marks[r.url] ||= {}).veto = !m.veto; save(); countPicks(); render(); };
+    acts.append(vt);
+  }
+  if ((D.autoapply || []).includes(r.source) && !r.dropped && r.tool_status !== 'Applied' && r.auto_pick !== 'on') {
+    const how = {'one-click': 'one click', 'questions': 'has recruiter questions', 'company site': 'company site, apply there'}[r.apply_how] || '';
+    const pk = el('button', 'btn' + (m.naukri ? ' on-pick' : ''), m.naukri ? '✓ Picked for auto-apply' : 'Pick for auto-apply');
+    pk.title = 'Applied by the 7 pm run on ' + nice(r.source) + (how ? ' (' + how + ')' : '');
+    pk.onclick = () => { (marks[r.url] ||= {}).naukri = !m.naukri; save(); countPicks(); render(); };
+    acts.append(pk);
+  }
+  if (m.on) acts.append(el('div', 'stamp', `${m.status === 'Skip' ? 'Skipped' : 'Applied'} ${fmtDate(m.on)}${m.by ? ' by the tool' : ''}`));
+  else if (m.opened) acts.append(el('div', 'stamp', 'Opened'));
+  box.append(acts);
+  return box;
+}
+
+function render() {
+  stats();
+  $('minv').textContent = $('min').value;
+  const rows = visible(), sort = $('sort').value;
+  rows.sort(sort === 'new' ? (a, b) => b.date_found.localeCompare(a.date_found) || b.score - a.score
+          : sort === 'co' ? (a, b) => a.company.localeCompare(b.company) || b.score - a.score
+          : (a, b) => offTitle(a) - offTitle(b) || b.score - a.score || b.date_found.localeCompare(a.date_found));
+  $('g-why').style.display = view === 'dropped' ? '' : 'none';
+  const v = VIEWS.find(x => x[0] === view);
+  $('rh').textContent = `${v[1]}: ${rows.length} job${rows.length === 1 ? '' : 's'}`;
+  const list = $('list'); list.replaceChildren();
+  if (!rows.length) {
+    list.append(el('div', 'empty', !D.rows.length ? 'No jobs found yet. The next search will fill this page.'
+      : view === 'todo' && !counts().todo ? 'All caught up: every listed job is marked applied or skipped.'
+      : 'No jobs match these filters. Try "Clear all filters".'));
+    return;
+  }
+  const f = document.createDocumentFragment(); let last = null;
+  for (const r of rows) {
+    if (sort === 'co' && r.company !== last) { f.append(el('div', 'group', r.company)); last = r.company; }
+    f.append(card(r));
+  }
+  list.append(f);
+}
+
+function companyLinks(r) {
+  // Links only: ratings are not fetched from review sites (their terms forbid scraping).
+  const box = el('div', 'colinks'), name = (r.company || '').replace(/\s*\(agency\)$/, '');
+  if (r.rating) {
+    const a = el('a', 'rating', `★ ${r.rating} AmbitionBox` + (r.rating_count ? ` (${r.rating_count} reviews)` : ''));
+    a.href = safe(r.rating_url); a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a);
+  }
+  if (!name || name === 'Not stated') return box;
+  const q = encodeURIComponent(name);
+  for (const [label, url] of [['Glassdoor', 'https://www.glassdoor.co.in/Search/results.htm?keyword=' + q],
+                              ['AmbitionBox', 'https://www.google.com/search?q=' + encodeURIComponent(name + ' AmbitionBox reviews')],
+                              ['LinkedIn', 'https://www.linkedin.com/search/results/companies/?keywords=' + q],
+                              ['Google', 'https://www.google.com/search?q=' + encodeURIComponent(name + ' company')]]) {
+    if (label === 'AmbitionBox' && r.rating) continue;
+    const a = el('a', '', label); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a);
+  }
+  return box;
+}
+function picked() { return D.rows.filter(r => (marks[r.url] || {}).naukri && !(marks[r.url] || {}).veto && (D.autoapply || []).includes(r.source) && r.tool_status !== 'Applied'); }
+function vetoed() { return D.rows.filter(r => r.auto_pick === 'on' && (marks[r.url] || {}).veto).map(r => r.url); }
+function countPicks() { $('ncount').textContent = picked().length + (vetoed().length ? ` + ${vetoed().length} vetoed` : ''); }
+$('napply').style.display = (D.autoapply || []).length ? '' : 'none';
+countPicks();
+function saveList(quiet) {
+  const jobs = picked().map(r => ({url: r.url, title: r.title, company: r.company, source: r.source}));
+  const skip = vetoed();
+  const autos = D.rows.filter(r => r.auto_pick === 'on' && !skip.includes(r.url) && r.tool_status !== 'Applied').length;
+  if (!jobs.length && !skip.length && !autos) { alert('Pick some jobs first ("Pick for auto-apply" on Naukri, iimjobs or Hirist cards).'); return false; }
+  const blob = new Blob([JSON.stringify({candidate: D.candidate, key: D.key || '', saved: new Date().toISOString(), jobs, skip}, null, 1)], {type: 'application/json'});
+  const a = el('a'); a.href = URL.createObjectURL(blob);
+  a.download = `apply_list_${D.candidate}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`; a.click();
+  if (!quiet) alert(`Saved ${jobs.length} job(s) to Downloads. Click Apply now, or the 7 pm run applies to them (at most ${D.cap || 15} a day per site).`);
+  return true;
+}
+$('napply').onclick = () => saveList(false);
+$('applynow').style.display = (D.autoapply || []).length ? '' : 'none';
+$('applynow').onclick = () => {
+  const n = new Set([...picked(), ...D.rows.filter(r => r.auto_pick === 'on' && r.last_seen === D.latest && !(marks[r.url] || {}).veto && r.tool_status !== 'Applied')].map(r => r.url)).size;
+  if (!n) { alert('Nothing to apply to yet: pick jobs with "Pick for auto-apply" first.'); return; }
+  if (!confirm(`Apply now to ${n} job(s) for ${D.name}?\n\nEdge will ask to open Master Search: click Open. A window shows progress; ` +
+               `at most ${D.cap || 15} a day per site, 1-3 minutes apart. Refresh this page when it finishes.`)) return;
+  if (!saveList(true)) return;
+  setTimeout(() => { location.href = 'mastersearch://apply/' + encodeURIComponent(D.candidate); }, 2000);
+};
+$('exp').onclick = () => {
+  const cols = ['date_found', 'score', 'title', 'company', 'company_country', 'employer_tier', 'matched_good_to_have', 'location',
+                'location_bucket', 'source', 'url', 'cv_variant', 'cv_match', 'cv_has', 'cv_missing', 'pay', 'perks', 'reason', 'status', 'applied_on', 'notes', 'ad_excerpt'];
+  const cell = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [cols.join(',')].concat(D.rows.map(r => {
+    const m = marks[r.url] || {};
+    const x = {...r, status: m.status || (r.dropped ? 'Dropped' : 'New'), applied_on: m.status === 'Applied' ? m.on : '', notes: m.note || ''};
+    return cols.map(c => cell(x[c])).join(',');
+  }));
+  const a = el('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv'}));
+  a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+};
+['q', 'min', 'sort', 'when', 'onlyauto'].forEach(id => $(id).addEventListener('input', render));
+$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false;
+  Object.values(facets).forEach(s => s.clear()); facetsAll();
+  render(); };
+$('ftoggle').onclick = () => $('aside').classList.toggle('show');
+document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('q').focus(); } });
+window.addEventListener('storage', e => { if (e.key === KEY) location.reload(); });
+render();
+</script>
+</body></html>

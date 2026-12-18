@@ -1,0 +1,171 @@
+# ============================================================
+# 1_preferences.yaml  -  EXAMPLE (dummy data; copy this folder for a real candidate)
+# DRAFT made from the CV. Check every line marked TODO.
+# ============================================================
+
+# This candidate's own Google Sheet (full link)
+sheet_url:                          # TODO
+
+candidate:
+  id: Example-XX
+  full_name: Example Person
+  email: example.person@example.com
+  phone: ""
+  home: Bengaluru
+  total_experience_years: 13
+  current_title: Senior Manager
+  current_employer: Current Employer Ltd
+  notice_period_days:               # TODO
+  linkedin_url:
+
+# must_have    -> a job failing ANY of these is dropped
+# good_to_have -> never drops a job; adds points and sorts it higher
+must_have:
+  - id: location
+    rule: Bengaluru, or fully remote from India (see `location`). No relocation.
+  - id: role
+    rule: title fits one of the role families in `roles`
+  - id: seniority
+    rule: experience asked for is within `seniority`
+  - id: not_excluded
+    rule: employer not in `companies.exclude_companies`
+  - id: language
+    rule: job needs no language other than those in `languages`
+  - id: no_dealbreaker
+    rule: none of `dealbreakers` apply
+  - id: core_skills
+    rule: the ad names at least one `match.core_skills.domain` word AND one `craft` word
+
+good_to_have:
+  - id: gulf_hq_employer
+    rule: employer headquartered in a GCC country (tier 1)
+    points: 15
+  - id: domain_match
+    rule: JD mentions `boost_keywords`
+    points: up to 10
+  - id: fully_remote
+    rule: fully remote rather than hybrid/onsite
+    points: 5
+  - id: salary_meets_min
+    rule: stated salary >= `compensation.min_ctc_inr_lpa` (no penalty if not stated)
+    points: 5
+
+# ---------- WHERE ----------
+location:
+  relocation: false                 # TODO: confirm (open to Mumbai, Delhi NCR, abroad?)
+  allowed:
+    - remote
+    - bengaluru_near_home
+  bengaluru_near_home:
+    home_pin:                       # TODO: add to prefer nearby areas
+    max_commute_km:
+    accept_areas: []
+    other_bengaluru: accept         # any Bengaluru area is fine until areas are listed above
+  reject:
+    - any job based outside Bengaluru, unless fully remote from India
+
+# ---------- WHO ----------
+companies:
+  # 17 Dec 2026: Gulf-headquartered employers +15 for the candidate too (approved in the review of rules)
+  preference_tiers:
+    - tier: 1
+      name: Gulf-headquartered
+      rule: company HQ in a GCC country
+      countries: [UAE, Saudi Arabia, Qatar, Bahrain, Kuwait, Oman]
+      score_boost: 15   # same as good_to_have.gulf_hq_employer
+    - tier: 3
+      name: Any other employer
+      score_boost: 0
+  watch_list: 2_target_companies.csv
+  include_types: [retail, e-commerce, consumer goods, product companies, global capability centres]
+  exclude_companies: [Current Employer Ltd]
+
+# ---------- WHAT ----------
+roles:                              # TODO: confirm families and titles
+  bi_analytics_leadership:
+    cv: cv/Example_CV.docx
+    titles: [Head of Analytics, Director Analytics, Senior Manager Analytics, Analytics Manager,
+             Lead Business Intelligence, BI Manager, Head of Business Intelligence, Analytics Lead]
+  supply_chain_planning_analytics:
+    cv: cv/Example_CV.docx
+    titles: [Supply Chain Analytics Manager, Head of Supply Planning, Demand Planning Manager,
+             Supply Planning Manager, Inventory Planning Manager, Merchandise Planning Manager]
+  digital_transformation_product:
+    cv: cv/Example_CV.docx
+    titles: [Digital Transformation Manager, BI Product Owner, Data Product Manager,
+             Analytics Program Manager, Business Transformation Manager]
+
+seniority:
+  min_years_required: 11            # the candidate 14 Dec: "5-10 years" is too junior. Drops a job when the top of its range is below 11
+  max_years_required: 18
+  min_years_open_ended: 10          # the candidate 14 Dec: keep "10+ years" ads, drop "5-10"
+
+boost_keywords:
+  [Power BI, DAX, SQL, Python, SAP, demand forecasting, supply planning, inventory, liquidation,
+   retail, fashion, e-commerce, data pipeline, automation, KPI governance, digital transformation]
+
+# A job that REQUIRES any other language is dropped. "Nice to have" languages do not drop it.
+languages: [English, Hindi]
+
+# Checked as plain words. title_has: words in the job title. text_has: words in the ad.
+# (Too little experience is handled by `seniority`.)
+dealbreakers:                       # auto-skip
+  - name: PhD required
+    text_has: [PhD required, PhD is required, must have a PhD, PhD mandatory]
+  - name: ML research
+    title_has: [research scientist, research engineer, researcher, research science, data scientist]
+  - name: sales / pre-sales
+    title_has: [pre-sales, presales, pre sales, sales manager, sales engineer, sales lead]
+  - name: data entry
+    title_has: [data entry]
+  # Added from the candidate's review, 16 Dec 2026 (his "never" list)
+  - name: not permanent
+    title_has: [contract, contractor, temporary, intern, internship]
+    text_has: [contract role, contract position, contract basis, on contract, contractual role, contractual basis, C2H,
+               contract to hire, contract-to-hire, freelance, temporary role, temporary position,
+               fixed term, fixed-term]
+  - name: sales targets
+    title_has: [business development manager]
+    text_has: [sales target, field sales, quota]
+  - name: SAP consulting
+    title_has: [SAP consultant, SAP ABAP, implementation consultant]
+    text_has: [SAP ABAP]
+  - name: finance or audit role
+    text_has: [chartered accountant, CA qualified, statutory audit, taxation]
+  - name: shift work (wants a day job, about 10 am - 6 pm)
+    text_has: [night shift, rotational shift, rotating shift, US shift, UK shift, US hours, UK hours,
+               EST hours, PST hours, US time zone]
+  - name: pure engineering role
+    title_has: [data engineer, Spark, Databricks engineer, ETL developer]
+
+# What the ad itself must be about (must_have: core_skills). Reviewed by the candidate, 16 Dec 2026.
+match:
+  core_skills:
+    domain: [supply chain, supply planning, demand planning, demand forecasting, forecasting, inventory,
+             S&OP, merchandise planning, merchandising, buying, replenishment, retail, fashion, apparel,
+             e-commerce, ecommerce, consumer goods, D2C, business planning]
+    craft:  [Power BI, business intelligence, BI, analytics, dashboards, KPI, data pipeline, automation,
+             SQL, Python, SAP, forecasting model, digital transformation, product owner, program management]
+
+# ---------- MONEY ----------
+compensation:
+  min_ctc_inr_lpa: 75               # confirmed by the candidate, 14 Dec 2026
+  current_ctc_inr_lpa:              # TODO: used only to fill application forms
+
+# ---------- HOW to apply ----------
+apply:
+  auto_apply_on: [naukri]           # scripted apply only for rows you mark "Apply"
+  manual_on: [linkedin, company career sites]
+  daily_apply_cap: 15
+  min_score_to_list: 50             # 17 Dec 2026: scoring 2 runs lower
+  cover_note: true
+
+screening_answers:
+  total_experience: "13 years"
+  team_size_managed: "6"
+  notice_period: ""                 # TODO
+  current_ctc: ""                   # TODO
+  expected_ctc: ""                  # TODO
+  willing_to_relocate: "No"
+  preferred_location: "Bengaluru, or remote"
+  education: "PGDBM (Finance), XLRI Jamshedpur; B.Tech (Computer), NIT Surat; passed all 3 CFA levels"

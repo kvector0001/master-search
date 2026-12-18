@@ -1,0 +1,143 @@
+"""One HTML page per candidate with every job found so far: open links fast, mark Applied / Skip.
+
+Built from the daily jobs_<date>.csv and dropped_<date>.csv files in the candidate's output folder,
+so it needs no database and no Google Sheet. Marks and notes are kept in the browser (localStorage)
+and can be exported as CSV, which Google Sheets can import.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+from .config import Candidate, Settings
+from .rules import words
+
+FILE = re.compile(r"^(jobs|dropped)_(\d{4}-\d{2}-\d{2})\.csv$")
+
+
+def _clean(value: str) -> str:
+    # The CSV writer puts a ' before = + - @ so Excel does not run them; take it off again.
+    return value[1:] if value[:2] in ("'=", "'+", "'-", "'@") else value
+
+
+def load_rows(folder: Path) -> list[dict]:
+    """All jobs from all days; a link seen on several days keeps its first date, newest details."""
+    rows: dict[str, dict] = {}
+    files = sorted((m.group(2), m.group(1), p) for p in folder.glob("*.csv") if (m := FILE.match(p.name)))
+    for day, kind, path in files:
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                r = {k: _clean(v or "") for k, v in r.items() if k}
+                url = r.get("url", "")
+                if not url:
+                    continue
+                first = rows.get(url, {}).get("date_found") or r.get("date_found") or day
+                r["dropped"] = kind == "dropped"  # the most recent run's verdict wins
+                r["date_found"] = first
+                r["last_seen"] = day
+                rows[url] = r
+    # The same job from two sources (company site and a board) is shown once: the listed,
+    # most recently seen, best-scoring copy wins.
+    best: dict[tuple, dict] = {}
+    for r in rows.values():
+        key = (r.get("company", "").casefold().strip(), frozenset(words(r.get("title", ""))))
+        old = best.get(key)
+        rank = lambda x: (not x["dropped"], x["last_seen"], _int(x.get("score")))
+        if old is None or rank(r) > rank(old):
+            best[key] = r
+    return sorted(best.values(), key=lambda r: (r["dropped"], -_int(r.get("score")), r["date_found"]))
+
+
+def _int(v) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _criteria(c) -> dict:
+    """What the search looks for, in plain words, for the top of the page."""
+    p = getattr(c, "prefs", None)
+    try:
+        loc = p.location
+        places = (["Fully remote from India"] if loc.remote else []) + [
+            (f"{n.city.title()}: " + (", ".join(n.accept_areas[:8]) + (" and nearby" if n.accept_areas else "")
+                                     if n.accept_areas else "any area"))
+            for n in loc.near_home]
+        s = p.seniority
+        years = f"{s.min_years_required}-{s.max_years_required} years asked in the ad"
+        if s.min_years_open_ended:
+            years += f' ("{s.min_years_open_ended}+ years" also kept)'
+        return {
+            "roles": [{"name": k.replace("_", " ").capitalize(), "titles": r.titles, "cv": Path(r.cv).stem}
+                      for k, r in p.roles.items()],
+            "places": places, "years": years, "languages": " / ".join(p.languages),
+            "excluded": list(p.companies.exclude_companies),
+            "min_score": p.apply.min_score_to_list,
+            "min_ctc": p.compensation.min_ctc_inr_lpa,
+            "bonus": [f"{g.id.replace('_', ' ')} (+{g.points})" for g in p.good_to_have],
+        }
+    except AttributeError:
+        return {}
+
+
+def _companies(settings, c) -> list[dict]:
+    """Every watch-list company and what happened the last time it was read."""
+    try:
+        from .checks import Checks
+        book = Checks(settings.company_checks)
+    except (AttributeError, ImportError):
+        return []
+    out = []
+    for t in c.watch_list:
+        st = book.get(t.company.casefold())
+        out.append({"company": t.company, "country": t.country,
+                    "outcome": st.outcome if st else "not read yet",
+                    "detail": st.detail if st else "",
+                    "last": st.last_read.isoformat() if st else "",
+                    "next": st.next_read.isoformat() if st else ""})
+    book.close()
+    return out
+
+
+def write(settings: Settings, c: Candidate) -> Path:
+    path = settings.output(c.id) / "jobs.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(build(settings, c), encoding="utf-8")
+    return path
+
+
+def build(settings: Settings, c: Candidate, public: bool = False) -> str:
+    """The page as text. public=True is the copy for the encrypted phone site: the candidate id
+    instead of the full name, and no apply buttons or apply-list key (applying stays on the laptop)."""
+    folder = settings.output(c.id)
+    rows = load_rows(folder)
+    # What the Naukri apply runner did with each job (applied.csv); the latest entry wins.
+    from .apply_jobs import page_key, read_log
+    done = {r["url"]: r for r in read_log(folder / "applied.csv")}
+    for r in rows:
+        if r["url"] in done:
+            d = done[r["url"]]
+            r["tool_status"], r["tool_on"], r["tool_detail"] = d["status"], d["on"], d["detail"]
+    data = {"candidate": c.id, "name": c.id if public else c.prefs.candidate.full_name,
+            "built": datetime.now().strftime("%d %b %Y, %H:%M"),
+            "latest": max((r["last_seen"] for r in rows), default=""), "rows": rows,
+            # Days the tool ran, newest first, for the "When found" filter.
+            "runs": sorted({m.group(2) for p in folder.glob("*.csv") if (m := FILE.match(p.name))}, reverse=True),
+            "criteria": _criteria(c), "companies": _companies(settings, c),
+            "naukri": "naukri" in getattr(getattr(c.prefs, "apply", None), "auto_apply_on", []),
+            "autoapply": [s for s in getattr(getattr(c.prefs, "apply", None), "auto_apply_on", [])
+                          if s in ("naukri", "iimjobs", "hirist")],
+            "key": "" if public else page_key(settings, c.id),
+            "cap": getattr(getattr(c.prefs, "apply", None), "daily_apply_cap", 15)}
+    if public:
+        data["autoapply"] = []
+    # "<" escaped so no job text can close the <script> tag.
+    blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    return PAGE.replace("__TITLE__", f"Job shortlist - {c.id}").replace("__DATA__", blob)
+
+
+PAGE = (Path(__file__).parent / "report_page.html").read_text(encoding="utf-8")

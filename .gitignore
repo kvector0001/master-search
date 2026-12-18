@@ -1,0 +1,26 @@
+# credentials & sessions - never commit
+DATA/*/3_logins.env
+config/google-service-account.json
+browser-profiles/
+
+# runtime
+*.sqlite*
+DATA/*/output/
+logs/
+.venv/
+__pycache__/
+*.pyc
+
+# Real candidate folders hold CVs, contact details, pay and logins: never uploaded.
+# Only the dummy template is shared.
+DATA/*
+!DATA/Example-XX/
+*.docx
+*.pdf
+*.env
+!*.env.example
+.page_key
+output/
+
+# Project brief and decision log: kept on this laptop only
+CLAUDE.md

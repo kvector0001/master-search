@@ -1,0 +1,114 @@
+"""Apply runner for Naukri, iimjobs and Hirist: which jobs, how many, what each page means (apply_jobs.py)."""
+import json
+import os
+
+from jobhunter import apply_jobs as a
+from jobhunter.collectors import naukri
+
+N = "https://www.naukri.com/job-listings-engineering-manager-acme-{}"
+H = "https://www.hirist.com/j/acme-engineering-director-{}"
+ALL = ["naukri", "iimjobs", "hirist"]
+
+
+def test_apply_list_is_the_newest_file_and_keeps_only_known_sites(tmp_path):
+    old = tmp_path / "apply_list_PR-MS_202612170900.json"
+    new = tmp_path / "apply_list_PR-MS_202612171000.json"
+    old.write_text(json.dumps({"candidate": "PR-MS", "jobs": [{"url": N.format(1)}]}))
+    new.write_text(json.dumps({"candidate": "PR-MS", "jobs": [
+        {"url": N.format(2), "title": "EM"}, {"url": H.format(3)},
+        {"url": "https://www.iimjobs.com/j/vp-engineering-4"}, {"url": "https://evil.example/x"}]}))
+    os.utime(old, (1, 1))
+    path, picks, vetoed = a.apply_list("PR-MS", tmp_path)
+    assert path == new and [(p.site, p.url) for p in picks] == [
+        ("naukri", N.format(2)), ("hirist", H.format(3)), ("iimjobs", "https://www.iimjobs.com/j/vp-engineering-4")]
+    assert a.apply_list("Vector-MS", tmp_path) == (None, [], set())
+
+
+def test_cap_is_per_site_and_never_twice():
+    picks = [a.Pick(N.format(i), "naukri") for i in range(20)] + [a.Pick(H.format(i), "hirist") for i in range(3)]
+    log = [{"url": N.format(0), "site": "naukri", "status": a.APPLIED, "on": "2026-12-18"},
+           {"url": N.format(1), "site": "naukri", "status": a.NEEDS_INPUT, "on": "2026-12-17"},
+           {"url": N.format(2), "site": "", "status": a.APPLIED, "on": "2026-12-18"}]   # old rows: Naukri
+    todo = a.to_do(picks, log, cap=15, today="2026-12-18", sites=ALL)
+    assert sum(p.site == "naukri" for p in todo) == 13 and sum(p.site == "hirist" for p in todo) == 3
+    assert {N.format(i) for i in (0, 1, 2)}.isdisjoint(p.url for p in todo)
+    assert all(p.site == "hirist" for p in a.to_do(picks, log, cap=2, today="2026-12-18", sites=ALL))
+    assert a.to_do(picks, log, cap=15, today="2026-12-18", sites=["naukri"])[0].site == "naukri"
+
+
+def test_page_outcomes():
+    assert a.outcome("naukri", "Applied") == (a.APPLIED, "already applied on Naukri")
+    assert a.outcome("naukri", "Apply on company site")[0] == a.NEEDS_INPUT
+    assert a.outcome("iimjobs", "Apply Now") == (a.WOULD_APPLY, "")
+    assert a.outcome("hirist", "Apply", "Applied successfully") == (a.APPLIED, "")
+    assert "questions" in a.outcome("naukri", "Apply", "Please answer the recruiter's questions")[1]
+    assert a.outcome("hirist", "Apply", "Something else")[0] == a.NEEDS_INPUT
+    assert a.outcome("iimjobs", "")[0] == a.NEEDS_INPUT
+
+
+def test_how_naukri_takes_the_application():
+    assert naukri.apply_how({"companyApplyJob": True}) == "company site"
+    assert naukri.apply_how({"questionnaireIdPresent": True}) == "questions"
+    assert naukri.apply_how({}) == "one-click"
+
+
+def test_auto_picks_only_when_on_and_not_vetoed(tmp_path, monkeypatch):
+    import csv as _csv
+    from jobhunter.config import load_settings
+    s = load_settings()
+    monkeypatch.setattr(type(s), "output", lambda self, cid: tmp_path)
+    with (tmp_path / "jobs_2026-12-18.csv").open("w", newline="", encoding="utf-8-sig") as f:
+        w = _csv.DictWriter(f, ["url", "title", "company", "auto_pick"])
+        w.writeheader()
+        w.writerows([{"url": N.format(1), "auto_pick": "on"}, {"url": N.format(2), "auto_pick": "trial"},
+                     {"url": N.format(3), "auto_pick": "on"}, {"url": N.format(4), "auto_pick": ""}])
+    picks = a.auto_picks(s, "PR-MS", "2026-12-18", vetoed={N.format(3)})
+    assert [p.url for p in picks] == [N.format(1)]
+
+
+def test_auto_pick_rules():
+    from jobhunter import score
+    from test_collect import PREFS, job
+    prefs = PREFS.model_copy(deep=True)
+    good = job(title="Engineering Manager")
+    good.source, good.apply_how = "naukri", "one-click"
+    v = score.Verdict(score=70, top_title=True, cv_share=0.8)
+    assert score.auto_pick_ok(good, v, prefs) == ""
+    assert score.auto_pick_ok(good, score.Verdict(score=59, top_title=True, cv_share=0.8), prefs) == "score under 60"
+    assert score.auto_pick_ok(good, score.Verdict(score=70, top_title=False, cv_share=0.8), prefs) == "not a top title"
+    assert score.auto_pick_ok(good, score.Verdict(score=70, top_title=True, cv_share=0.8, penalties=["x"]), prefs) == "has minus points"
+    assert score.auto_pick_ok(good, score.Verdict(score=70, top_title=True, cv_share=0.4), prefs) == "CV match under 50%"
+    good.apply_how = "questions"
+    assert score.auto_pick_ok(good, v, prefs) == "not one-click apply"
+
+
+def test_apply_link_accepts_only_an_active_candidate(capsys):
+    from jobhunter.__main__ import apply_link
+    from jobhunter.config import load_settings
+    s = load_settings()
+    for bad in ("mastersearch://apply/Nobody", "mastersearch://evil/PR-MS", "https://apply/PR-MS",
+                'mastersearch://apply/x"&calc&"', "mastersearch://apply/PR-MS%20%26%20calc"):
+        assert apply_link(s, bad) == 1
+    assert capsys.readouterr().out.count("nothing done") == 5
+
+
+def test_already_applied_rows_do_not_use_the_cap():
+    picks = [a.Pick(N.format(i), "naukri") for i in range(5)]
+    log = [{"url": N.format(0), "site": "naukri", "status": a.APPLIED, "on": "2026-12-18",
+            "detail": "already applied on Naukri"}]
+    assert len(a.to_do(picks, log, cap=2, today="2026-12-18", sites=["naukri"])) == 2
+
+
+def test_stop_marker_blocks_the_rest_of_the_day(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    settings = SimpleNamespace(output=lambda cid: tmp_path / cid)
+    m = a.stop_marker(settings, "X", "2026-12-18")
+    assert m.parent == tmp_path / "X" and m.name == "apply_stopped_2026-12-18.txt"
+
+
+def test_apply_list_needs_the_page_key(tmp_path):
+    import json
+    good = {"candidate": "X", "key": "k1", "jobs": [{"url": N.format(1)}], "skip": []}
+    (tmp_path / "apply_list_X_1.json").write_text(json.dumps(good), encoding="utf-8")
+    assert len(a.apply_list("X", tmp_path, key="k1")[1]) == 1
+    assert a.apply_list("X", tmp_path, key="other")[1] == []

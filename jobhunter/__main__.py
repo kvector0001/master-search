@@ -1,0 +1,550 @@
+"""Command line: python -m jobhunter check|setup-sheet|collect|report [candidate]"""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sqlite3
+import sys
+from datetime import date
+
+import httpx
+
+from . import checks, cvmatch, extract, report, rules, score, sheet
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from .collectors import ats, remote_boards
+from .config import (ROOT, Candidate, ConfigError, Settings, in_onedrive,
+                     load_active_candidates, load_candidate, load_settings, open_todos)
+from .web import Blocked, Web
+
+
+def _print_candidate(c: Candidate) -> None:
+    p = c.prefs
+    places = (["remote"] if p.location.remote else []) + [
+        f"{n.city.title()} ({len(n.accept_areas)} named areas; elsewhere: {n.other_in_city})"
+        for n in p.location.near_home]
+    print(f"\n{c.id} - {p.candidate.full_name}")
+    print(f"  Where:        {'; '.join(places)}")
+    for name, role in p.roles.items():
+        print(f"  Role:         {name} ({len(role.titles)} titles) -> {role.cv}")
+    print(f"  Languages:    {', '.join(p.languages)} only")
+    print(f"  Must have:    {', '.join(r.id for r in p.must_have)}")
+    print(f"  Good to have: {', '.join(f'{r.id} +{r.points}' for r in p.good_to_have)}")
+    blank = sum(not t.careers_url for t in c.watch_list)
+    print(f"  Watch list:   {len(c.watch_list)} companies, {blank} without a careers URL")
+    if unknown := score.unknown_rules(p):
+        print(f"  WARNING: the tool has no check for these rules, so they do nothing: "
+              f"{', '.join(unknown)}")
+    if todos := open_todos(c):
+        print(f"  Still marked TODO ({len(todos)}):")
+        for t in todos:
+            print(f"    {t}")
+
+
+def check(settings: Settings, candidates: list[Candidate]) -> None:
+    for c in candidates:
+        _print_candidate(c)
+    pending = []
+    if in_onedrive(ROOT):
+        pending.append("project is inside OneDrive: move it before adding logins")
+    if not settings.service_account_path.is_file():
+        pending.append(f"{settings.service_account_path} is missing (needed for the sheet)")
+    pending += [f"{c.id}: sheet_url is blank in 1_preferences.yaml"
+                for c in candidates if not c.prefs.sheet_id]
+    print(f"\nRuntime files go to: {settings.runtime_dir}")
+    if pending:
+        print("Needed before later phases:")
+        for item in pending:
+            print(f"  - {item}")
+    print("\nConfig is valid.")
+
+
+def setup_sheet(settings: Settings, candidate: Candidate) -> None:
+    book = sheet.open_sheet(candidate, settings)
+    added = sheet.set_up(book, settings)
+    print(f"{candidate.id}: '{book.title}' - " +
+          (f"added tabs: {', '.join(added)}" if added else "already set up, nothing changed"))
+
+
+def collect(settings: Settings, candidates: list[Candidate], read_all: bool = False,
+            use_naukri: bool = True) -> None:
+    """Read each due company once, then give every candidate the jobs that fit them."""
+    companies = {}
+    for c in candidates:
+        for t in c.watch_list:
+            companies.setdefault(t.company.casefold(), t)
+    query = ats.Query(
+        max_pages=settings.rate_limits.max_pages_per_source,
+        cities=sorted({n.city.title() for c in candidates for n in c.prefs.location.near_home}),
+        wanted_title=lambda title: any(rules.match_role(title, c.prefs) for c in candidates))
+    web = Web(settings.rate_limits.page_delay_seconds)
+    found: dict[str, list[ats.Job]] = {}
+    manual = []
+    today = date.today()
+    book = checks.Checks(settings.company_checks)
+    due = {k: t for k, t in companies.items() if read_all or book.due(k, today)}
+    resting = sorted((book.get(k) for k in companies if k not in due), key=lambda s: s.next_read)
+    print(f"Reading {len(due)} of {len(companies)} company portals"
+          + (f" ({len(resting)} resting, see the end)" if resting else "") + "...")
+    for key, company in due.items():
+        try:
+            result = ats.collect(web, company, query)
+        except (Blocked, ats.Unsupported) as e:
+            outcome = "blocked" if isinstance(e, Blocked) else "unsupported"
+            s = book.record(key, company.company, outcome, today, str(e))
+            manual.append(f"{company.company}: {e} (next try {s.next_read:%d %b})")
+            continue
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
+            why = f"could not read the feed ({type(e).__name__}: {str(e).splitlines()[0][:120]})"
+            book.record(key, company.company, "error", today, why)
+            manual.append(f"{company.company}: {why}")
+            continue
+        found[key] = ats.dedupe(result.jobs)
+        watchers = [c for c in candidates
+                    if any(t.company.casefold() == key for t in c.watch_list)]
+        useful = sum(1 for j in found[key]
+                     if any(not score.quick_check(j, c.prefs).dropped for c in watchers))
+        s = book.record(key, company.company, "useful" if useful else "quiet", today,
+                        f"{len(found[key])} jobs, {useful} useful")
+        note = " (page limit reached, some not read)" if result.truncated else ""
+        later = "" if useful else f", nothing useful - next read {s.next_read:%d %b}"
+        print(f"  {company.company}: {len(found[key])} jobs, {useful} useful{note}{later}",
+              flush=True)
+    book.close()
+    theirs = {c.id: [j for t in c.watch_list for j in found.get(t.company.casefold(), [])]
+              for c in candidates}
+    for board in _remote_boards(settings, web, candidates, manual):
+        for c in candidates:
+            theirs[c.id] += board
+    if settings.sources.get("naukri") and use_naukri:
+        for c in candidates:
+            theirs[c.id] += _naukri(settings, c, manual)
+    if settings.sources.get("email_alerts"):
+        for c in candidates:
+            theirs[c.id] += _email_alerts(c, manual)
+    theirs = {cid: _one_per_job(jobs) for cid, jobs in theirs.items()}
+    _fill_countries(candidates, [j for jobs in theirs.values() for j in jobs])
+    worth_opening = {id(j): j for c in candidates for j in theirs[c.id]
+                     if not score.quick_check(j, c.prefs).dropped}
+    _add_ad_texts(settings, web, list(worth_opening.values()))
+    # Word rarity for the CV match, learned from every ad read this run.
+    cvmatch.set_corpus({j.url: j.description for jobs in [*found.values(), *theirs.values()]
+                        for j in jobs}.values())
+    for c in candidates:
+        _deliver(settings, c, theirs[c.id])
+    if manual:
+        print(f"\nNot read, check by hand ({len(manual)}):")
+        for m in manual:
+            print(f"  - {m}")
+    if resting:
+        print(f"\nResting, not read today ({len(resting)}; 'collect --all' reads them anyway):")
+        for s in resting:
+            print(f"  - {s.company}: next read {s.next_read:%d %b} (last: {s.outcome}, {s.detail})")
+
+
+def _email_alerts(c: Candidate, manual: list[str]) -> list[ats.Job]:
+    """Jobs from the candidate's job-alert emails of the last 3 days (inbox opened read-only)."""
+    if not c.logins.JOB_ALERTS_EMAIL:
+        return []
+    from .collectors import email_alerts
+    try:
+        alerts = email_alerts.read_alerts(c, days=3)
+    except email_alerts.InboxError as e:
+        manual.append(f"Job-alert emails for {c.id}: {e}")
+        return []
+    jobs, waiting = email_alerts.jobs_from_alerts(alerts)
+    print(f"  alert emails for {c.id}: {len(alerts)} read, {len(jobs)} jobs", flush=True)
+    for site, n in waiting.items():
+        manual.append(f"{c.id}: {n} alert email(s) from {site} not read yet (no reader for its layout)")
+    return jobs
+
+
+def _one_per_job(jobs: list[ats.Job]) -> list[ats.Job]:
+    """Drop repeats of the same job seen on several sources: same link, or same employer + title.
+
+    The first one wins, and sources are added in order: company site, remote boards, Naukri.
+    """
+    seen, out = set(), []
+    for j in jobs:
+        keys = {j.url, (j.company.casefold().strip(), frozenset(rules.words(j.title)))}
+        if keys & seen:
+            continue
+        seen |= keys
+        out.append(j)
+    return out
+
+
+def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
+                   manual: list[str]) -> list[list[ats.Job]]:
+    """Jobs from the remote-only boards switched on in settings, shared by all candidates."""
+    titles = [t for c in candidates for role in c.prefs.roles.values() for t in role.titles]
+    readers = {"himalayas": lambda: remote_boards.himalayas(web, titles),
+               "weworkremotely": lambda: remote_boards.weworkremotely(web)}
+    out = []
+    for name, read in readers.items():
+        if not settings.sources.get(name):
+            continue
+        try:
+            jobs, skipped = read()
+        except (Blocked, httpx.HTTPError, ValueError, KeyError, TypeError, ET.ParseError) as e:
+            manual.append(f"{name}: could not read ({type(e).__name__}: {str(e).splitlines()[0][:100]})")
+            continue
+        print(f"  {name}: {len(jobs)} remote jobs ({skipped} skipped: other countries only)", flush=True)
+        out.append(jobs)
+    return out
+
+
+def _ad_cache(settings: Settings) -> sqlite3.Connection:
+    settings.ad_cache.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(settings.ad_cache)
+    db.execute("CREATE TABLE IF NOT EXISTS ad (url TEXT PRIMARY KEY, text TEXT, read_on TEXT)")
+    return db
+
+
+def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job]:
+    """Naukri jobs for one candidate, searched in their own logged-in Edge profile."""
+    profile = settings.browser_profile(c.id)
+    if not profile.is_dir():
+        manual.append(f"Naukri for {c.id}: not signed in yet. Run: python -m jobhunter login {c.id}")
+        return []
+    try:
+        from .collectors import naukri
+    except ImportError:
+        manual.append("Naukri: Playwright is not installed (pip install playwright)")
+        return []
+    places = [n.city for n in c.prefs.location.near_home] + ([None] if c.prefs.location.remote else [])
+    titles = list(dict.fromkeys(t for role in c.prefs.roles.values() for t in role.titles))
+    searches = [naukri.Search(t, city) for t in titles for city in places]
+    db = _ad_cache(settings)
+    known = dict(db.execute("SELECT url, text FROM ad"))
+    cfg = settings.naukri
+    print(f"  Naukri for {c.id}: {len(searches)} searches (Edge window opens; please leave it alone)...",
+          flush=True)
+    try:
+        out = naukri.collect(settings.browser_profile(c.id), searches,
+                             int(c.prefs.candidate.total_experience_years),
+                             pages=cfg.pages_per_search, job_age_days=cfg.job_age_days,
+                             delay=settings.rate_limits.page_delay_seconds,
+                             wanted=lambda j: not score.quick_check(j, c.prefs).dropped,
+                             known_ads=set(known), max_ads=cfg.max_ads_per_run,
+                             sample_file=settings.runtime_dir / "logs" / f"naukri_sample_{c.id}.json")
+    except Exception as e:  # browser failed to start, profile in use...
+        db.close()
+        manual.append(f"Naukri for {c.id}: could not run ({type(e).__name__}: {str(e).splitlines()[0][:120]})")
+        return []
+    with db:
+        db.executemany("INSERT OR REPLACE INTO ad VALUES (?, ?, ?)",
+                       [(u, t, date.today().isoformat()) for u, t in out.ad_texts.items()])
+    db.close()
+    known.update(out.ad_texts)
+    for j in out.jobs:
+        j.description = known.get(j.url) or j.description  # full ad if read, else the list summary
+    print(f"  Naukri for {c.id}: {len(out.jobs)} jobs from {out.pages} pages, "
+          f"{len(out.ad_texts)} full ads read", flush=True)
+    if out.stopped:
+        manual.append(f"Naukri for {c.id}: stopped early - {out.stopped}. Nothing was bypassed; "
+                      f"if it asks you to sign in, run: python -m jobhunter login {c.id}")
+    return out.jobs
+
+
+def _add_ad_texts(settings: Settings, web: Web, jobs: list[ats.Job]) -> None:
+    """Fill missing ad texts, opening each ad only once ever."""
+    path = settings.ad_cache
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS ad (url TEXT PRIMARY KEY, text TEXT, read_on TEXT)")
+    known = dict(db.execute("SELECT url, text FROM ad"))
+    todo = [j for j in jobs if not j.description and j.url not in known]
+    if todo:
+        print(f"Opening {len(todo)} new ads for their full text...", flush=True)
+    for j in todo:
+        try:
+            text = ats.ad_text(web, j)
+        except (Blocked, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            continue  # the job stays, marked AD TEXT NOT READ, and is tried again next run
+        if text:
+            known[j.url] = text
+            with db:
+                db.execute("INSERT OR REPLACE INTO ad VALUES (?, ?, ?)",
+                           (j.url, text, date.today().isoformat()))
+    db.close()
+    for j in jobs:
+        j.description = j.description or known.get(j.url, "")
+
+
+def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
+    """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day at most).
+
+    trial: the page shows "would auto-apply", nothing is sent. on: the 7 pm run applies to them.
+    Jobs already applied to or handled before are not picked again.
+    """
+    rule = c.prefs.apply.auto_pick
+    if rule.mode == "off":
+        return
+    from .apply_jobs import log_path, read_log
+    seen = {r["url"] for r in read_log(log_path(settings, c.id))}
+    picks = [r for r in keep if r["_pick_ok"] and r["url"] not in seen][:rule.per_day]
+    for r in picks:
+        r["auto_pick"] = rule.mode
+    if picks:
+        print(f"  auto-pick ({rule.mode}): " + "; ".join(f"{r['score']} {r['title']} | {r['company']}" for r in picks))
+
+
+def _merge_with_today(folder, keep: list[dict], drop: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Add an earlier run's results from today. This run's verdict on a job wins."""
+    fresh = {r["url"] for r in keep + drop}
+    for name, bucket in (("jobs", keep), ("dropped", drop)):
+        path = folder / f"{name}_{date.today().isoformat()}.csv"
+        if path.is_file():
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                bucket += [r for r in csv.DictReader(f) if r.get("url") and r["url"] not in fresh]
+    num = lambda r: int(float(r.get("score") or 0))
+    keep.sort(key=lambda r: -num(r))
+    drop.sort(key=lambda r: (-num(r), r.get("reason", ""), r.get("company", "")))
+    return keep, drop
+
+
+def _excerpt(text: str, limit: int = 700) -> str:
+    """The start of the ad as plain text, for the jobs page."""
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    text = re.sub(r"&nbsp;|&amp;|&#39;|&quot;", lambda m: {"&nbsp;": " ", "&amp;": "&", "&#39;": "'",
+                                                          "&quot;": '"'}[m[0]], text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def _pay(settings: Settings, j: ats.Job, v) -> str:
+    """The pay the ad states, shown in INR LPA ("" when not stated)."""
+    remote_india = "remote" in (v.location_bucket or "").lower()
+    p = extract.pay(f"{j.title}\n{j.description}", settings.fx_rates_to_inr, remote_india)
+    return p.shown() if p else ""
+
+
+LEGAL = {"ltd", "limited", "pvt", "private", "llc", "inc", "pjsc", "psc", "plc", "co", "company",
+         "group", "india", "corp", "corporation", "the"}
+
+
+def firm_key(name: str) -> str:
+    """Employer name without legal words: "Mashreq Bank PSC" ~ "Mashreq Bank". Exact match only."""
+    return " ".join(w for w in re.findall(r"[a-z0-9&]+", name.casefold().replace(".", "")) if w not in LEGAL)
+
+
+def _fill_countries(candidates: list[Candidate], jobs: list[ats.Job]) -> None:
+    """Board and email jobs (Naukri, Hirist, remote boards) carry no employer country, so the Gulf
+    tier could never apply to them. Take it from the watch lists when the employer is on one."""
+    known = {firm_key(t.company): t.country for c in candidates for t in c.watch_list if t.country}
+    for j in jobs:
+        if not j.company_country:
+            j.company_country = known.get(firm_key(j.company), "")
+
+
+def _deliver(settings: Settings, c: Candidate, jobs: list[ats.Job]) -> None:
+    keep, drop = [], []
+    version = settings.scoring_version
+    cvs = cvmatch.candidate_cvs(c.folder, c.prefs) if version == 2 else None
+    for j in jobs:
+        v = score.full_check(j, c.prefs, cvs, version)
+        if v.dropped == "location":
+            continue  # most jobs; not worth listing
+        # Without the ad text, skills and experience cannot score, so a low score means little:
+        # list the job (marked AD TEXT NOT READ) rather than hide a good title.
+        if not v.dropped and v.score < c.prefs.apply.min_score_to_list and j.description:
+            v.dropped = f"score below {c.prefs.apply.min_score_to_list}"
+        row = {"date_found": date.today().isoformat(), "score": v.score, "title": j.title,
+               "company": j.company, "company_country": j.company_country,
+               "employer_tier": v.employer_tier, "matched_good_to_have": ", ".join(v.matched),
+               "location": j.location, "location_bucket": v.location_bucket, "source": j.source,
+               "url": j.url, "apply_how": j.apply_how, "rating": j.rating, "rating_count": j.rating_count or "",
+               "rating_url": j.rating_url, "auto_pick": "",
+               "_pick_ok": not score.auto_pick_ok(j, v, c.prefs), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
+               "cv_has": v.cv_has, "cv_missing": v.cv_missing, "reason": v.reason, "status": "New",
+               "pay": _pay(settings, j, v), "perks": ", ".join(extract.perks(j.description)),
+               "ad_excerpt": _excerpt(j.description)}
+        if v.dropped:
+            drop.append({**row, "reason": "; ".join(filter(None, [f"DROPPED: {v.dropped}", v.reason])),
+                         "status": "Dropped"})
+        else:
+            keep.append(row)
+    keep.sort(key=lambda r: -r["score"])
+    drop.sort(key=lambda r: (-r["score"], r["reason"], r["company"]))
+    _auto_pick(settings, c, keep)
+    print(f"\n{c.id}: {len(keep)} jobs listed, {len(drop)} in the right place but dropped")
+    folder = settings.output(c.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    keep, drop = _merge_with_today(folder, keep, drop)
+    # Several runs in a day: per_day counts the whole day, best scores first (keep is sorted).
+    for n, r in enumerate([r for r in keep if r.get("auto_pick")]):
+        if n >= c.prefs.apply.auto_pick.per_day:
+            r["auto_pick"] = ""
+    for name, content in (("jobs", keep), ("dropped", drop)):
+        path = folder / f"{name}_{date.today().isoformat()}.csv"
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.DictWriter(f, settings.google.sheet_columns + ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
+                                     "cv_missing", "pay", "perks", "ad_excerpt"],
+                                    extrasaction="ignore")
+            writer.writeheader()
+            # Excel runs cells starting with = + - @ as formulas; a leading ' stops that.
+            writer.writerows({k: f"'{v}" if str(v)[:1] in tuple("=+-@") else v
+                              for k, v in r.items()} for r in content)
+        print(f"  {path}")
+    if c.prefs.sheet_id:
+        try:
+            added = sheet.append_jobs(sheet.open_sheet(c, settings), keep, settings)
+            print(f"  Google Sheet: {added} new rows")
+        except (ConfigError, sheet.gspread.exceptions.GSpreadException) as e:
+            print(f"  Google Sheet NOT updated ({type(e).__name__}: {e}). "
+                  f"Has setup-sheet {c.id} been run?")
+    else:
+        print("  Google Sheet: skipped, sheet_url is blank")
+    print(f"  Page: {report.write(settings, c)}")
+
+
+LOGIN_PAGES = {"naukri": "https://www.naukri.com/nlogin/login",
+               "iimjobs": "https://www.iimjobs.com/login",
+               "hirist": "https://www.hirist.com/login"}
+
+
+def login(settings: Settings, c: Candidate, site: str) -> None:
+    """Open the candidate's own Edge profile at the site's login page; the person signs in by hand.
+
+    A plain Edge window, not one driven by Playwright: Google refuses "Sign in with Google" in a
+    browser under automation. The session is kept in the profile for later runs (which do use
+    Playwright with the same profile). Nothing is typed or stored by the tool.
+    """
+    import os
+    import shutil
+    import subprocess
+    import time
+    from pathlib import Path
+
+    profile = settings.browser_profile(c.id)
+    if in_onedrive(profile):
+        raise ConfigError(f"{profile}: browser profiles must not be inside OneDrive")
+    profile.mkdir(parents=True, exist_ok=True)
+    edge = shutil.which("msedge") or next(
+        (str(p) for p in (Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft/Edge/Application/msedge.exe",
+                          Path(os.environ.get("ProgramFiles", "")) / "Microsoft/Edge/Application/msedge.exe")
+         if p.is_file()), None)
+    if not edge:
+        print("Microsoft Edge not found.", file=sys.stderr)
+        return
+    lock = profile / "lockfile"
+    if lock.exists():
+        try:
+            lock.unlink()       # left over from an earlier window; fails if Edge still has it open
+        except OSError:
+            print(f"{c.id}'s profile is already open in another Edge window. Close it and try again.")
+            return
+    print(f"Opening Edge for {c.id} ({profile}).\n"
+          f"  1. Sign in to {site.title()} in that window (Google sign-in works here, or email/OTP).\n"
+          f"  2. When you see your {site.title()} home page, close the window. The login is saved.")
+    proc = subprocess.Popen([edge, f"--user-data-dir={profile}", "--no-first-run",
+                             "--no-default-browser-check", "--new-window", LOGIN_PAGES[site]])
+    time.sleep(5)
+    while proc.poll() is None or lock.exists():   # until the person closes the window
+        time.sleep(2)
+    print(f"{c.id}: window closed, {site.title()} session saved in the profile.")
+
+
+def apply_link(settings: Settings, link: str) -> int:
+    """Run the apply for the candidate named in a mastersearch://apply/<candidate> link.
+
+    The link comes from the browser, so it is checked strictly: only "apply", and only one of the
+    active candidates by exact name. Nothing else can be started this way.
+    """
+    import time
+    from urllib.parse import unquote, urlsplit
+
+    from . import apply_jobs
+    parts = urlsplit(link.strip())
+    name = unquote(parts.path.strip("/"))
+    active = {c.id: c for c in load_active_candidates(settings)}
+    if parts.scheme != "mastersearch" or parts.netloc != "apply" or name not in active:
+        print(f"Not a Master Search apply link, nothing done: {link[:120]}")
+        return 1
+    c = active[name]
+    print(f"Master Search - applying for {c.id} (jobs picked on the page)\n")
+    # The page saves the apply list just before opening this link; give the download a moment.
+    for _ in range(15):
+        newest, _, _ = apply_jobs.apply_list(c.id)
+        if newest and time.time() - newest.stat().st_mtime < 120:
+            break
+        time.sleep(2)
+    else:
+        print("No apply list saved in the last 2 minutes; using the newest one there is.\n")
+    apply_jobs.run(settings, c)
+    print(f"\nPage updated: {report.write(settings, c)}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="jobhunter")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("check", help="validate settings and candidate folders")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p = sub.add_parser("setup-sheet", help="add the tabs to a candidate's blank Google Sheet")
+    p.add_argument("candidate")
+    p = sub.add_parser("login", help="open the candidate's own browser to sign in to a job site once")
+    p.add_argument("candidate")
+    p.add_argument("site", nargs="?", default="naukri", choices=sorted(LOGIN_PAGES))
+    p = sub.add_parser("report", help="rebuild each candidate's jobs.html page from saved results")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p = sub.add_parser("publish", help="update the PIN-locked phone site (GitHub Pages) for all active candidates")
+    p.add_argument("--to", help="only build the site into this folder; do not upload")
+    p = sub.add_parser("collect", help="find open jobs on the watch-list companies' portals")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p.add_argument("--all", action="store_true", dest="read_all",
+                   help="read every company, including ones resting after empty or blocked reads")
+    p.add_argument("--no-naukri", action="store_true",
+                   help="skip Naukri (it must not be run by an AI assistant; its robots.txt blocks them)")
+    p = sub.add_parser("apply", help="apply to the jobs picked on the jobs page: Naukri, iimjobs, Hirist "
+                                     "(not for AI assistants)")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p.add_argument("--site", choices=["naukri", "iimjobs", "hirist"], help="only this site")
+    p.add_argument("--dry-run", action="store_true",
+                   help="open each picked job and say what would happen, without applying")
+    p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
+    p.add_argument("link")
+    args = parser.parse_args()
+    try:
+        settings = load_settings()
+        if args.command == "setup-sheet":
+            load_active_candidates(settings)  # stops if two candidates share one sheet
+            setup_sheet(settings, load_candidate(args.candidate, settings))
+        elif args.command == "apply-link":
+            return apply_link(settings, args.link)
+        elif args.command == "publish":
+            from . import publish as site
+            chosen = load_active_candidates(settings)
+            if args.to:
+                print("built " + ", ".join(site.build_site(settings, chosen, Path(args.to))) + f" in {args.to}")
+            else:
+                print(site.publish(settings, chosen))
+        elif args.command == "login":
+            login(settings, load_candidate(args.candidate, settings), args.site)
+        else:
+            chosen = ([load_candidate(args.candidate, settings)] if args.candidate
+                      else load_active_candidates(settings))
+            if args.command == "collect":
+                collect(settings, chosen, args.read_all, not args.no_naukri)
+            elif args.command == "apply":
+                from . import apply_jobs
+                for c in chosen:
+                    if set(c.prefs.apply.auto_apply_on) & set(apply_jobs.SITES):
+                        apply_jobs.run(settings, c, dry_run=args.dry_run, only=args.site)
+                    report.write(settings, c)
+            elif args.command == "report":
+                for c in chosen:
+                    print(f"{c.id}: {report.write(settings, c)}")
+            else:
+                check(settings, chosen)
+    except ConfigError as e:
+        print(f"Config problem in {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
