@@ -15,6 +15,7 @@ from pathlib import Path
 from .config import Candidate, Settings
 from .rules import words
 
+GONE_AFTER = 2      # later reads of the same site without the job -> "might be closed"
 FILE = re.compile(r"^(jobs|dropped)_(\d{4}-\d{2}-\d{2})\.csv$")
 
 
@@ -26,6 +27,7 @@ def _clean(value: str) -> str:
 def load_rows(folder: Path) -> list[dict]:
     """All jobs from all days; a link seen on several days keeps its first date, newest details."""
     rows: dict[str, dict] = {}
+    read_on: dict[str, set[str]] = {}       # day -> sources that gave any job that day
     files = sorted((m.group(2), m.group(1), p) for p in folder.glob("*.csv") if (m := FILE.match(p.name)))
     for day, kind, path in files:
         with path.open(encoding="utf-8-sig", newline="") as f:
@@ -39,6 +41,11 @@ def load_rows(folder: Path) -> list[dict]:
                 r["date_found"] = first
                 r["last_seen"] = day
                 rows[url] = r
+                read_on.setdefault(day, set()).add(r.get("source", ""))
+    # Might be closed: its site was read on GONE_AFTER later days and it was not there.
+    for r in rows.values():
+        misses = [d for d in sorted(read_on) if d > r["last_seen"] and r.get("source", "") in read_on[d]]
+        r["gone"] = r["last_seen"] if len(misses) >= GONE_AFTER else ""
     # The same job from two sources (company site and a board) is shown once: the listed,
     # most recently seen, best-scoring copy wins.
     best: dict[tuple, dict] = {}

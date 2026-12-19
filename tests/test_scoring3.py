@@ -70,3 +70,14 @@ def test_support_heavy_job_is_dropped_but_one_mention_is_not():
 
 def test_straight_line_distance():
     assert 8 < distance.straight_km(12.97, 77.75, 12.97, 77.66) < 11
+
+
+def test_job_missing_from_two_later_reads_might_be_closed(tmp_path):
+    from jobhunter import report
+    head = "date_found,score,title,company,url,source\n"
+    days = {"2026-12-10": ["a", "b"], "2026-12-11": ["b"], "2026-12-12": ["b"]}
+    for day, jobs in days.items():
+        (tmp_path / f"jobs_{day}.csv").write_text(
+            head + "".join(f"{day},70,Job {j},Co {j},https://x/{j},himalayas\n" for j in jobs), encoding="utf-8")
+    gone = {r["url"]: r["gone"] for r in report.load_rows(tmp_path)}
+    assert gone == {"https://x/a": "2026-12-10", "https://x/b": ""}

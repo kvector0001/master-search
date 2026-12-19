@@ -187,7 +187,7 @@ const cvName = v => (v || '').split(/[\\/]/).pop().replace(/\.\w+$/, '').replace
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) : '';
 const PLACE = {'near home': 'Near home', 'check location': 'City, area not stated', 'remote': 'Remote'};
 const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['new', 'New today', 'found in the latest run'],
-               ['Applied', 'Applied', 'marked applied'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
+               ['Applied', 'Applied', 'marked applied'], ['history', 'History', 'applied, or might be closed'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
 const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
 const dropWhy = r => !r.dropped ? '' : ((r.reason || '').split('; ')[0].replace(/^-?DROPPED:\s*/, '')
@@ -205,10 +205,12 @@ $('lede').textContent = D.rows.length
 if (!localStorage.getItem(KEY + ':seen')) { $('howbox').open = true; localStorage.setItem(KEY + ':seen', '1'); }
 
 function counts() {
-  const c = {todo: 0, new: 0, Applied: 0, Skip: 0, dropped: 0};
+  const c = {todo: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
   for (const r of D.rows) {
     if (r.dropped) { c.dropped++; continue; }
-    const s = st(r); if (s) c[s]++; else c.todo++;
+    const s = st(r);
+    if (s === 'Applied' || r.gone) c.history++;
+    if (s) c[s]++; else if (!r.gone) c.todo++;
     if (!s && r.date_found === D.latest) c.new++;
   }
   return c;
@@ -351,6 +353,9 @@ function visible() {
     for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
     if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
+    // History: everything applied to, and listed jobs no longer found (might be closed).
+    if (view === 'history' && !(s === 'Applied' || r.gone)) return false;
+    if ((view === 'todo' || view === 'new') && r.gone) return false;
     if (view === 'todo' && s) return false;
     if (view === 'new' && (s || r.date_found !== D.latest)) return false;
     if ((view === 'Applied' || view === 'Skip') && s !== view) return false;
@@ -429,6 +434,8 @@ function card(r) {
   if (r.apply_how) chips.append(el('span', 'chip' + (r.apply_how === 'one-click' ? ' good' : ''), nice(r.source) + ': ' + r.apply_how));
   for (const p of (r.perks || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip perk', p));
   mid.append(chips);
+  if (r.gone) mid.append(el('div', 'toolsays', (st(r) === 'Applied' ? 'Applied' + (m.on ? ' ' + fmtDate(m.on) : '') + ' · ad ' : 'Not ')
+      + 'seen in searches since ' + fmtDate(r.gone) + ': might be closed'));
   if (r.tool_status) mid.append(el('div', 'toolsays', `Apply run, ${fmtDate(r.tool_on)}: ${r.tool_status}${r.tool_detail ? ' (' + r.tool_detail + ')' : ''}`));
   if (r.skills || r.cv_match || r.cv_has || r.cv_missing) {
     const s = el('div', 'skills');
