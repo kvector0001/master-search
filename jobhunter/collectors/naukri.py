@@ -46,6 +46,10 @@ class Outcome:
     pages: int = 0
     stopped: str = ""
     errors: list[str] = field(default_factory=list)  # why a search page gave nothing
+    signed_in: bool | None = None  # from the profile page at the start; None = could not tell
+
+
+PROFILE_PAGE = "https://www.naukri.com/mnjuser/homepage"
 
 
 def slug(text: str) -> str:
@@ -150,6 +154,17 @@ def collect(profile: Path, searches: list[Search], years: int, *, pages: int, jo
                                                    no_viewport=True)
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            # Signed in? The person's own profile page sends a signed-out visitor to the login page.
+            # Searching still works signed out, so a sign-out is only noted, not a reason to stop.
+            try:
+                page.goto(PROFILE_PAGE, wait_until="domcontentloaded")
+                page.wait_for_timeout(3000)
+                why = _wall(page)
+                if why and "login" not in why.lower():
+                    raise NaukriStopped(why)   # a CAPTCHA or block: stop (D6)
+                out.signed_in = not why
+            except PlaywrightError:
+                pass
             for s in searches:
                 for n in range(1, pages + 1):
                     if out.pages:

@@ -25,6 +25,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .collectors.naukri import _wall as _naukri_wall
+from . import signin
 from .config import Candidate, Settings
 
 GAP_SECONDS = (60, 180)
@@ -288,6 +289,8 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
                 ctx.close()
             except PlaywrightError:
                 pass
+    if stopped and not dry_run and signin.is_sign_in_wall(stopped):
+        signin.record(settings, c.id, stopped.split(":")[0], signin.SIGNED_OUT, "found by the apply run")
     if stopped and not dry_run:
         marker = stop_marker(settings, c.id, today)
         marker.parent.mkdir(parents=True, exist_ok=True)

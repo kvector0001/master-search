@@ -82,6 +82,8 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 .ok{color:var(--hi)}.quiet{color:var(--mute)}.no{color:var(--bad)}
 
 .nudge{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg)}
+.signout{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #b42318;border-radius:10px;padding:10px 14px;background:#fdecea}
+.signout b{color:#b42318}.signout .sub2{color:var(--mute);font-size:12.5px}
 .nudge.due{border-color:var(--mid);background:var(--midbg)}.nudge b{font-weight:650}.nudge .sub2{color:var(--mute);font-size:12.5px}
 .filtersToggle{display:none}
 @media (max-width:860px){table{display:block;overflow-x:auto;max-width:100%}.layout{grid-template-columns:minmax(0,1fr)}main{min-width:0}.resulthead{flex-wrap:wrap}aside{position:static;max-height:none;display:none}aside.show{display:block}
@@ -92,6 +94,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <h1 id="h"></h1>
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
+  <div id="signbar"></div>
   <div class="nudge" id="nudge" hidden></div>
 
   <details class="box" id="howbox">
@@ -233,6 +236,26 @@ function stats() {
     box.append(b);
   }
 }
+
+// ----- Signed out of a job site: say so, and (on the laptop) one button opens the sign-in window -----
+(function signBar() {
+  const box = $('signbar');
+  for (const [site, v] of Object.entries(D.signin || {})) {
+    if (v.state === 'ok') continue;
+    const bar = el('div', 'signout'), txt = el('div');
+    txt.append(el('b', '', `${v.name}: ${v.state}` + (v.on ? ` (seen ${fmtDate(v.on)})` : '')),
+      el('div', 'sub2', (v.detail ? nice(v.detail) + '. ' : '') + (D.local
+        ? 'Searching still works; applying there does not. The button opens your own Edge window at the login page: sign in, then close the window.'
+        : 'Applying there does not work until you sign in again, on the laptop (jobs page there, or: python -m jobhunter login ' + D.candidate + ' ' + site + ').')));
+    bar.append(txt);
+    if (D.local) {
+      const b = el('button', 'btn primary', 'Sign in again');
+      b.onclick = () => { location.href = 'mastersearch://login/' + encodeURIComponent(D.candidate) + '/' + site; };
+      bar.append(b);
+    }
+    box.append(bar);
+  }
+})();
 
 // ----- Naukri profile reminder (only reminds; the tool never edits the profile) -----
 (function nudge() {

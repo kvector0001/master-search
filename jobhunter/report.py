@@ -161,6 +161,10 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
                  if a.home_lat is not None and a.home_lon is not None), None)
     data["home"] = {"city": home.city.title(), "at": f"{home.home_lat},{home.home_lon}"} if home else None
     data["filters"] = _page_filters(c)
+    from . import signin
+    data["signin"] = {s: {**v, "name": signin.SITES.get(s, s)} for s, v in signin.load(settings, c.id).items()
+                      if s in signin.SITES}
+    data["local"] = not public   # the laptop copy can open the sign-in window; the phone copy cannot
     if public:
         data["autoapply"] = []
     # "<" escaped so no job text can close the <script> tag.

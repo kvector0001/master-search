@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from . import checks, cvmatch, extract, report, rules, score, sheet
+from . import checks, cvmatch, extract, report, rules, score, sheet, signin
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -208,6 +208,7 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
     profile = settings.browser_profile(c.id)
     if not profile.is_dir():
         manual.append(f"Naukri for {c.id}: not signed in yet. Run: python -m jobhunter login {c.id}")
+        signin.record(settings, c.id, "naukri", signin.NEVER)
         return []
     try:
         from .collectors import naukri
@@ -243,6 +244,12 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
         j.description = known.get(j.url) or j.description  # full ad if read, else the list summary
     print(f"  Naukri for {c.id}: {len(out.jobs)} jobs from {out.pages} pages, "
           f"{len(out.ad_texts)} full ads read", flush=True)
+    if out.signed_in is not None:
+        signin.record(settings, c.id, "naukri", signin.OK if out.signed_in else signin.SIGNED_OUT,
+                      "" if out.signed_in else "found by the morning search")
+    if not out.signed_in and out.signed_in is not None:
+        manual.append(f"Naukri for {c.id}: signed out (searching still works, applying does not). "
+                      f"Sign in again: the button on the jobs page, or python -m jobhunter login {c.id}")
     if out.stopped:
         manual.append(f"Naukri for {c.id}: stopped early - {out.stopped}. Nothing was bypassed; "
                       f"if it asks you to sign in, run: python -m jobhunter login {c.id}")
@@ -557,13 +564,21 @@ def login(settings: Settings, c: Candidate, site: str) -> None:
     while proc.poll() is None or lock.exists():   # until the person closes the window
         time.sleep(2)
     print(f"{c.id}: window closed, {site.title()} session saved in the profile.")
+    # Taken on trust until the next run checks it; clears the page's "signed out" bar now.
+    signin.record(settings, c.id, site, signin.OK, "signed in by hand, checked again at the next run")
+    try:
+        report.write(settings, c)
+    except Exception:  # the page is rebuilt by the next run anyway
+        pass
 
 
 def apply_link(settings: Settings, link: str) -> int:
-    """Run the apply for the candidate named in a mastersearch://apply/<candidate> link.
+    """Run the apply for the candidate named in a mastersearch://apply/<candidate> link, or open
+    their sign-in window for mastersearch://login/<candidate>/<site>.
 
-    The link comes from the browser, so it is checked strictly: only "apply", and only one of the
-    active candidates by exact name. Nothing else can be started this way.
+    The link comes from the browser, so it is checked strictly: only "apply" or "login", only one of
+    the active candidates by exact name, and only a known site. Nothing else can be started this way.
+    A login link only opens the person's own Edge window at the login page; they sign in by hand.
     """
     import time
     from urllib.parse import unquote, urlsplit
@@ -572,6 +587,13 @@ def apply_link(settings: Settings, link: str) -> int:
     parts = urlsplit(link.strip())
     name = unquote(parts.path.strip("/"))
     active = {c.id: c for c in load_active_candidates(settings)}
+    if parts.scheme == "mastersearch" and parts.netloc == "login":
+        who, _, site = name.partition("/")
+        if who not in active or site not in LOGIN_PAGES:
+            print(f"Not a Master Search sign-in link, nothing done: {link[:120]}")
+            return 1
+        login(settings, active[who], site)
+        return 0
     if parts.scheme != "mastersearch" or parts.netloc != "apply" or name not in active:
         print(f"Not a Master Search apply link, nothing done: {link[:120]}")
         return 1
