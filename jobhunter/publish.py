@@ -172,10 +172,19 @@ label{display:block;margin-top:14px;color:#5b6573;font-size:14px}a{color:#2456c9
 <script>
 const BOX = __BOX__, ID = '__ID__', STORE = 'ms-key:' + ID;
 const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+// The page replaces this one only once, and only after this lock page has fully loaded: writing it
+// twice, or while this page is still being read, mixes the two pages (lock-page styles, "D already declared").
+let opening = false;
 async function openWith(raw) {
-  const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-  const html = new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b(BOX.iv)}, k, b(BOX.data)));
-  document.open(); document.write(html); document.close();
+  if (opening) return;
+  opening = true;
+  try {
+    const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const html = new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b(BOX.iv)}, k, b(BOX.data)));
+    if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, {once: true}));
+    await new Promise(r => setTimeout(r, 0));
+    document.open(); document.write(html); document.close();
+  } catch (e) { opening = false; throw e; }
 }
 // Try a PIN-made key on every lock; returns the page key or null.
 async function tryLockKey(raw) {
@@ -196,7 +205,7 @@ async function unlock(pin) {
   return null;
 }
 document.getElementById('f').onsubmit = async e => {
-  e.preventDefault(); const msg = document.getElementById('msg'); msg.style.color = '#5b6573'; msg.textContent = 'Opening…';
+  e.preventDefault(); if (opening) return; const msg = document.getElementById('msg'); msg.style.color = '#5b6573'; msg.textContent = 'Opening…';
   const got = await unlock(document.getElementById('pin').value);
   if (!got) { msg.style.color = '#b42318'; msg.textContent = 'Wrong PIN'; return; }
   if (document.getElementById('keep').checked) localStorage.setItem(STORE, btoa(String.fromCharCode(...got.raw)));
