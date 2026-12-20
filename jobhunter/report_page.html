@@ -24,6 +24,10 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .stat.on{border-color:var(--acc);background:var(--accbg)}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
+#srclist{padding:0 16px 12px}.src{display:grid;grid-template-columns:18px 150px 120px 1fr;gap:4px 10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
+.src .dot{width:10px;height:10px;border-radius:50%;margin-top:6px}.src .ok{background:#1a7f37}.src .partial{background:#bf8700}.src .failed{background:#b42318}
+.src .when{color:var(--mute)}.src.failed-row .what{color:#b42318}
+@media (max-width:700px){.src{grid-template-columns:18px 1fr}.src .when,.src .what{grid-column:2}}
 details.box>summary::-webkit-details-marker{display:none}
 details.box>summary::before{content:"▸ ";color:var(--faint)}details.box[open]>summary::before{content:"▾ "}
 .boxbody{padding:0 16px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px}
@@ -95,6 +99,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
   <div id="signbar"></div>
+  <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
   <div class="nudge" id="nudge" hidden></div>
 
   <details class="box" id="howbox">
@@ -236,6 +241,23 @@ function stats() {
     box.append(b);
   }
 }
+
+// ----- Sources: how each one did in the latest run (red = failed, amber = partly) -----
+(function srcBox() {
+  const list = D.sources || [];
+  if (!list.length) return;
+  const box = $('srcbox'), body = $('srclist'); box.hidden = false;
+  const bad = list.filter(x => x.state === 'failed').length, part = list.filter(x => x.state === 'partial').length;
+  $('srchead').textContent = 'Sources: ' + (bad ? `${bad} failed` : 'all read') + (part ? `, ${part} partly` : '')
+    + ' · ' + list.map(x => x.name).join(', ');
+  if (bad) { box.open = true; $('srchead').style.color = '#b42318'; }
+  for (const x of list) {
+    const row = el('div', 'src' + (x.state === 'failed' ? ' failed-row' : ''));
+    const when = x.at ? fmtDate(x.at.slice(0, 10)) + ' ' + x.at.slice(11) : '';
+    row.append(el('span', 'dot ' + x.state), el('b', '', x.name), el('span', 'when', when), el('span', 'what', x.detail));
+    body.append(row);
+  }
+})();
 
 // ----- Signed out of a job site: say so, and (on the laptop) one button opens the sign-in window -----
 (function signBar() {

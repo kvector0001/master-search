@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from . import checks, cvmatch, extract, report, rules, score, sheet, signin
+from . import checks, cvmatch, extract, report, rules, score, sheet, signin, sources
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -82,8 +82,10 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
     web = Web(settings.rate_limits.page_delay_seconds)
     found: dict[str, list[ats.Job]] = {}
     manual = []
+    sources.start()
     today = date.today()
     book = checks.Checks(settings.company_checks)
+    read, useful_n, trouble = 0, 0, []
     due = {k: t for k, t in companies.items() if read_all or book.due(k, today)}
     resting = sorted((book.get(k) for k in companies if k not in due), key=lambda s: s.next_read)
     print(f"Reading {len(due)} of {len(companies)} company portals"
@@ -95,17 +97,22 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
             outcome = "blocked" if isinstance(e, Blocked) else "unsupported"
             s = book.record(key, company.company, outcome, today, str(e))
             manual.append(f"{company.company}: {e} (next try {s.next_read:%d %b})")
+            if outcome == "blocked":
+                trouble.append(f"{company.company} blocked")
             continue
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
             why = f"could not read the feed ({type(e).__name__}: {str(e).splitlines()[0][:120]})"
             book.record(key, company.company, "error", today, why)
             manual.append(f"{company.company}: {why}")
+            trouble.append(f"{company.company} error")
             continue
         found[key] = ats.dedupe(result.jobs)
+        read += 1
         watchers = [c for c in candidates
                     if any(t.company.casefold() == key for t in c.watch_list)]
         useful = sum(1 for j in found[key]
                      if any(not score.quick_check(j, c.prefs).dropped for c in watchers))
+        useful_n += bool(useful)
         s = book.record(key, company.company, "useful" if useful else "quiet", today,
                         f"{len(found[key])} jobs, {useful} useful")
         note = " (page limit reached, some not read)" if result.truncated else ""
@@ -113,6 +120,10 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
         print(f"  {company.company}: {len(found[key])} jobs, {useful} useful{note}{later}",
               flush=True)
     book.close()
+    if due or resting:
+        sources.note("company sites", sources.PARTIAL if trouble else sources.OK,
+                     f"{read} read ({useful_n} with useful jobs), {len(resting)} resting by plan"
+                     + (f"; not read: {', '.join(trouble)}" if trouble else ""))
     theirs = {c.id: [j for t in c.watch_list for j in found.get(t.company.casefold(), [])]
               for c in candidates}
     for board in _remote_boards(settings, web, candidates, manual):
@@ -133,6 +144,7 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
     cvmatch.set_corpus({j.url: j.description for jobs in [*found.values(), *theirs.values()]
                         for j in jobs}.values())
     for c in candidates:
+        sources.save(settings, c.id)
         _deliver(settings, c, theirs[c.id])
     if manual:
         print(f"\nNot read, check by hand ({len(manual)}):")
@@ -153,11 +165,16 @@ def _email_alerts(c: Candidate, manual: list[str]) -> list[ats.Job]:
         alerts = email_alerts.read_alerts(c, days=3)
     except email_alerts.InboxError as e:
         manual.append(f"Job-alert emails for {c.id}: {e}")
+        sources.note("alert emails", sources.FAILED, str(e)[:160], c.id)
         return []
     jobs, waiting = email_alerts.jobs_from_alerts(alerts)
     print(f"  alert emails for {c.id}: {len(alerts)} read, {len(jobs)} jobs", flush=True)
     for site, n in waiting.items():
         manual.append(f"{c.id}: {n} alert email(s) from {site} not read yet (no reader for its layout)")
+    sources.note("alert emails", sources.PARTIAL if waiting else sources.OK,
+                 f"{len(alerts)} read, {len(jobs)} jobs" + (
+                     "; no reader yet for: " + ", ".join(f"{k} ({n})" for k, n in waiting.items())
+                     if waiting else ""), c.id)
     return jobs
 
 
@@ -190,7 +207,9 @@ def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
             jobs, skipped = read()
         except (Blocked, httpx.HTTPError, ValueError, KeyError, TypeError, ET.ParseError) as e:
             manual.append(f"{name}: could not read ({type(e).__name__}: {str(e).splitlines()[0][:100]})")
+            sources.note(name, sources.FAILED, f"could not read ({type(e).__name__})")
             continue
+        sources.note(name, sources.OK if jobs else sources.PARTIAL, f"{len(jobs)} remote jobs")
         print(f"  {name}: {len(jobs)} remote jobs ({skipped} skipped: other countries only)", flush=True)
         out.append(jobs)
     return out
@@ -209,6 +228,7 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
     if not profile.is_dir():
         manual.append(f"Naukri for {c.id}: not signed in yet. Run: python -m jobhunter login {c.id}")
         signin.record(settings, c.id, "naukri", signin.NEVER)
+        sources.note("naukri", sources.FAILED, "not signed in yet: sign in once on the laptop", c.id)
         return []
     try:
         from .collectors import naukri
@@ -234,6 +254,8 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
     except Exception as e:  # browser failed to start, profile in use...
         db.close()
         manual.append(f"Naukri for {c.id}: could not run ({type(e).__name__}: {str(e).splitlines()[0][:120]})")
+        sources.note("naukri", sources.FAILED, "could not start Edge (is a window of this person's profile "
+                     "still open?)", c.id)
         return []
     with db:
         db.executemany("INSERT OR REPLACE INTO ad VALUES (?, ?, ?)",
@@ -250,6 +272,13 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
     if not out.signed_in and out.signed_in is not None:
         manual.append(f"Naukri for {c.id}: signed out (searching still works, applying does not). "
                       f"Sign in again: the button on the jobs page, or python -m jobhunter login {c.id}")
+    line = f"{len(out.jobs)} jobs from {out.pages} pages, {len(out.ad_texts)} full ads"
+    if out.signed_in is False:
+        line += "; signed out (searching works, applying does not)"
+    if out.stopped:
+        line += f"; stopped: {out.stopped}"
+    sources.note("naukri", sources.FAILED if not out.jobs else
+                 sources.PARTIAL if out.stopped or out.signed_in is False else sources.OK, line, c.id)
     if out.stopped:
         manual.append(f"Naukri for {c.id}: stopped early - {out.stopped}. Nothing was bypassed; "
                       f"if it asks you to sign in, run: python -m jobhunter login {c.id}")
