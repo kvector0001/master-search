@@ -536,7 +536,19 @@ function card(r) {
   ap.onclick = () => mark(r, 'Applied');
   const sk = el('button', 'btn' + (m.status === 'Skip' ? ' on-skip' : ''), m.status === 'Skip' ? '✕ Skipped' : 'Skip');
   sk.onclick = () => mark(r, 'Skip');
-  acts.append(o, ap, sk);
+  acts.append(o);
+  // Boards that charge to apply (We Work Remotely): the same job on the employer's own site.
+  if (r.apply_url && /^https?:\/\//i.test(r.apply_url)) {
+    const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
+    cs.target = '_blank'; cs.rel = 'noopener noreferrer'; cs.onclick = a.onclick;
+    o.className = 'btn'; acts.append(cs);
+  } else if (['weworkremotely', 'himalayas'].includes(r.source)) {
+    const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:linkedin.com -site:indeed.com`;
+    const fs = el('a', 'btn', 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+    fs.target = '_blank'; fs.rel = 'noopener noreferrer'; fs.title = 'Google search for this job on the employer\'s own careers site';
+    acts.append(fs);
+  }
+  acts.append(ap, sk);
   if (r.auto_pick === 'on' && r.tool_status !== 'Applied') {
     const vt = el('button', 'btn' + (m.veto ? ' on-skip' : ''), m.veto ? '✕ Won\'t auto-apply' : 'Don\'t apply');
     vt.title = 'Stops the 7 pm run applying to this job. Then click Save apply list.';

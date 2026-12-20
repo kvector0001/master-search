@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from . import checks, cvmatch, extract, report, rules, score, sheet, signin, sources
+from . import checks, company_site, cvmatch, extract, report, rules, score, sheet, signin, sources
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -140,6 +140,7 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
     worth_opening = {id(j): j for c in candidates for j in theirs[c.id]
                      if not score.quick_check(j, c.prefs).dropped}
     _add_ad_texts(settings, web, list(worth_opening.values()))
+    _company_postings(settings, web, list(worth_opening.values()))
     # Word rarity for the CV match, learned from every ad read this run.
     cvmatch.set_corpus({j.url: j.description for jobs in [*found.values(), *theirs.values()]
                         for j in jobs}.values())
@@ -310,6 +311,20 @@ def _add_ad_texts(settings: Settings, web: Web, jobs: list[ats.Job]) -> None:
         j.description = j.description or known.get(j.url, "")
 
 
+def _company_postings(settings: Settings, web: Web, jobs: list[ats.Job]) -> None:
+    """Board jobs (We Work Remotely, Himalayas): find the same job on the employer's own site."""
+    board = [j for j in jobs if j.source in company_site.BOARDS]
+    if not board:
+        return
+    db = _ad_cache(settings)
+    try:
+        n = company_site.fill(web, db, board, careers=company_site.known_careers(ROOT))
+    finally:
+        db.close()
+    print(f"  company sites for board jobs: {n} of {len(board)} found on the employer's own site", flush=True)
+    sources.note("employer links", sources.OK, f"{n} of {len(board)} board jobs linked to the employer's own site")
+
+
 def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
     """Save every full ad read this run (18 Dec 2026), so a later re-check scores the whole ad."""
     db = _ad_cache(settings)
@@ -394,7 +409,7 @@ def _fill_countries(candidates: list[Candidate], jobs: list[ats.Job]) -> None:
 
 CSV_EXTRA = ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
              "cv_missing", "experience", "pay", "pay_lpa", "perks", "skills", "matches", "gaps", "level", "distance",
-             "highlight", "ad_excerpt"]
+             "highlight", "apply_url", "ad_excerpt"]
 
 
 def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
@@ -427,7 +442,7 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
                         company_country=r.get("company_country", ""), location=r["location"],
                         remote=r.get("location_bucket") == "remote", url=r["url"],
                         description=cache.get(r["url"]) or r.get("ad_excerpt", "").removesuffix(" …"),
-                        posted_at=None)
+                        posted_at=None, apply_url=r.get("apply_url", ""))
             j.apply_how, j.rating, j.rating_url = r.get("apply_how", ""), r.get("rating", ""), r.get("rating_url", "")
             if m := re.match(r"(\d+)(?:-(\d+))?", r.get("experience", "")):
                 j.experience = f"{m[1]}{'-' + m[2] if m[2] else '+'} years experience"
@@ -473,6 +488,7 @@ def _row(settings: Settings, c: Candidate, j: ats.Job, v, found_on: str) -> dict
             "distance": distance.for_job(j, c, v.location_bucket),
             # 18 Dec 2026: a Gulf-HQ employer's remote job is shown green on the page.
             "highlight": "gulf remote" if v.employer_tier in tier_place and v.location_bucket == "remote" else "",
+            "apply_url": j.apply_url or company_site.from_ad(j.description)[0],
             "ad_excerpt": _excerpt(j.description)}
 
 

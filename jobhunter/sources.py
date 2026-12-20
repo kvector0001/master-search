@@ -13,8 +13,8 @@ from pathlib import Path
 from .config import Settings
 
 OK, PARTIAL, FAILED = "ok", "partial", "failed"
-ORDER = ["company sites", "himalayas", "weworkremotely", "naukri", "alert emails"]
-NAMES = {"company sites": "Company sites", "himalayas": "Himalayas", "weworkremotely": "We Work Remotely",
+ORDER = ["company sites", "himalayas", "weworkremotely", "employer links", "naukri", "alert emails"]
+NAMES = {"company sites": "Company sites", "himalayas": "Himalayas", "weworkremotely": "We Work Remotely", "employer links": "Employer links",
          "naukri": "Naukri", "alert emails": "Alert emails"}
 
 _run: dict[str | None, dict[str, dict]] = {}   # candidate id (None = everyone) -> source -> line

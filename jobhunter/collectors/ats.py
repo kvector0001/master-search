@@ -40,6 +40,8 @@ class Job:
     rating: str = ""       # employer rating from a review site the source names, e.g. "4.2"
     rating_count: int = 0
     rating_url: str = ""
+    apply_url: str = ""     # board jobs: the same job on the employer's own site (company_site.py)
+    company_site: str = ""  # board jobs: the employer's website, as the ad names it
 
 
 @dataclass
