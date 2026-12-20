@@ -45,6 +45,7 @@ class Outcome:
     ad_texts: dict[str, str] = field(default_factory=dict)  # url -> full ad text read this run
     pages: int = 0
     stopped: str = ""
+    errors: list[str] = field(default_factory=list)  # why a search page gave nothing
 
 
 def slug(text: str) -> str:
@@ -157,9 +158,14 @@ def collect(profile: Path, searches: list[Search], years: int, *, pages: int, jo
                         with page.expect_response(lambda r: SEARCH_API in r.url, timeout=30000) as hit:
                             page.goto(search_url(s, n, years, job_age_days), wait_until="domcontentloaded")
                         resp = hit.value
-                    except PlaywrightError:
+                    except PlaywrightError as e:
                         if why := _wall(page):
                             raise NaukriStopped(why)
+                        msg = (str(e).strip().splitlines() or ["unknown error"])[0][:200]
+                        if "closed" in msg.lower():
+                            raise NaukriStopped("the Naukri Edge window was closed during the run "
+                                                "(leave it open; it closes itself when done)")
+                        out.errors.append(msg)
                         break  # no results call on this page: try the next search
                     out.pages += 1
                     if resp.status in (401, 403, 429, 503):
@@ -176,6 +182,9 @@ def collect(profile: Path, searches: list[Search], years: int, *, pages: int, jo
                     seen.update((j.url, j) for j in new)
                     if len(found) < 20 or not new:
                         break  # last page of results
+            if not out.pages and out.errors:
+                raise NaukriStopped(f"no search came back with results ({len(out.errors)} tried); "
+                                    f"Naukri may have changed its pages. First error: {out.errors[0]}")
             # Full ads, only for jobs that already pass title + place, and only once ever.
             todo = [j for j in seen.values() if wanted(j) and j.url not in known_ads][:max_ads]
             for j in todo:

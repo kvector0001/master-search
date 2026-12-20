@@ -65,6 +65,8 @@ aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);ov
 .skills{margin-top:6px;font-size:13px;line-height:1.5}.skills b{font-weight:600;color:var(--mute)}.skills .has{color:var(--hi)}.skills .miss{color:var(--mid)}
 .desc{color:var(--mute);margin-top:6px;font-size:13.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .desc.open{display:block}.more{background:none;border:0;color:var(--acc);cursor:pointer;padding:0;font-size:12.5px}
+.more-info{margin-top:8px}.more-info>summary{cursor:pointer;color:var(--acc);font-size:13px;width:max-content;max-width:100%}
+.more-info[open]>summary{margin-bottom:6px}
 .why{margin-top:8px;font-size:12.5px}.why summary{cursor:pointer;color:var(--acc);width:max-content}
 .points{margin:6px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:1fr auto;gap:2px 14px;max-width:520px}
 .points li{display:contents}.points .p{color:var(--hi);font-weight:600;text-align:right}.points .lbl{color:var(--mute)}
@@ -167,6 +169,9 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   </main>
 </div>
 
+<div id="jserr" hidden style="position:fixed;top:0;left:0;right:0;z-index:99;background:#b42318;color:#fff;padding:10px 16px;font:14px/1.4 system-ui,sans-serif"></div>
+<script>window.onerror = (m, src, line) => { const d = document.getElementById('jserr'); d.hidden = false;
+  d.textContent = 'The page hit an error and may look empty. Please send a screenshot of this line: ' + m + ' (line ' + line + ')'; };</script>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
@@ -185,7 +190,12 @@ const st = r => (marks[r.url] || {}).status || '';
 const nice = s => (s || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const cvName = v => (v || '').split(/[\\/]/).pop().replace(/\.\w+$/, '').replace(/_/g, ' ');
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) : '';
-const PLACE = {'near home': 'Near home', 'check location': 'City, area not stated', 'remote': 'Remote'};
+const PLACE = {'near home': 'Near home', 'check location': 'City, area not stated', 'remote': 'Remote',
+               'remote, check country': 'Remote, check India is allowed'};
+// A remote ad that names no country ("Anywhere in the World") is remote, only the country needs a check.
+const placeOf = r => r.location_bucket === 'check location' && /\b(remote|anywhere|worldwide|work from home)\b/i.test(r.location || '')
+  && !/hybrid|office|on-?site/i.test(r.location || '') ? 'remote, check country' : r.location_bucket;
+const isRemote = r => /^remote/.test(placeOf(r) || '');
 const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['new', 'New today', 'found in the latest run'],
                ['Applied', 'Applied', 'marked applied'], ['history', 'History', 'applied, or might be closed'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
@@ -202,7 +212,6 @@ const companiesWithJobs = new Set(listed.map(r => r.company)).size;
 $('lede').textContent = D.rows.length
   ? `${listed.length} matching jobs from ${companiesWithJobs} companies, found on job boards, alert emails and company career sites, and scored against ${D.name.split(' ')[0]}'s profile. Last search: ${fmtDate(D.latest)}. Page updated ${D.built}.`
   : `No jobs yet. Page updated ${D.built}.`;
-if (!localStorage.getItem(KEY + ':seen')) { $('howbox').open = true; localStorage.setItem(KEY + ':seen', '1'); }
 
 function counts() {
   const c = {todo: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
@@ -299,7 +308,7 @@ function facetBox(key, valueOf, labelOf) {
     l.append(cb, el('span', '', labelOf ? labelOf(v) : v), el('span', 'n', n[v])); box.append(l);
   }
 }
-const val = {place: r => r.location_bucket, cv: r => r.cv_variant, company: r => r.company, source: r => r.source, why: dropWhy};
+const val = {place: placeOf, cv: r => r.cv_variant, company: r => r.company, source: r => r.source, why: dropWhy};
 const facetsAll = () => { facetBox('place', val.place, v => PLACE[v] || nice(v)); facetBox('cv', val.cv, cvName); facetBox('company', val.company);
   facetBox('source', val.source, nice); facetBox('why', val.why, nice); };
 facetsAll();
@@ -313,7 +322,7 @@ function myMatch(f, r) {
   const low = s => (s || '').toLowerCase();
   if (f.tiers && !f.tiers.includes(+r.employer_tier)) return false;
   if (f.gulf_remote && r.highlight !== 'gulf remote') return false;
-  if (f.places && !f.places.some(p => low(r.location_bucket).includes(low(p)))) return false;
+  if (f.places && !f.places.some(p => low(placeOf(r)).includes(low(p)))) return false;
   if (f.employer_countries && !f.employer_countries.some(c => low(r.company_country) === low(c))) return false;
   if (f.not_employer_countries && f.not_employer_countries.some(c => low(r.company_country) === low(c))) return false;
   if (f.sources && !f.sources.some(x => low(r.source).includes(low(x)))) return false;
@@ -413,7 +422,7 @@ function card(r) {
   const facts = el('div', 'facts');
   facts.append(el('b', '', 'Experience: '), el('span', r.experience ? '' : 'na', r.experience || 'NA'),
                el('span', 'sep', ' · '), el('b', '', 'Pay: '), el('span', r.pay ? '' : 'na', r.pay || 'NA'));
-  if (D.home && r.location_bucket && r.location_bucket !== 'remote') {
+  if (D.home && r.location_bucket && !isRemote(r)) {
     // Distance from home: the area the ad names, else the company's main office in the city.
     const city = D.home.city, dest = r.company + ' office ' + (((r.distance || '').match(/\(([^;)]*)/) || [])[1] || r.location || city).replace(/^main office, /, '') + ' ' + city;
     facts.append(el('span', 'sep', ' · '), el('b', '', 'Distance: '), el('span', r.distance ? '' : 'na', r.distance || 'NA'),
@@ -421,53 +430,58 @@ function card(r) {
       mapsLink('offices', 'https://www.google.com/maps/search/' + encodeURIComponent(r.company + ' offices ' + city)));
   }
   mid.append(facts);
-  mid.append(companyLinks(r));
+  const more = el('details', 'more-info'), inner = el('div');
 
-  const chips = el('div', 'chips');
-  if (r.auto_pick) chips.append(el('span', 'chip auto', r.auto_pick === 'on'
+  const top = el('div', 'chips'), chips = el('div', 'chips');
+  if (r.auto_pick) top.append(el('span', 'chip auto', r.auto_pick === 'on'
       ? (m.veto ? 'Auto-pick: you said don\'t apply' : 'Auto-apply at 7 pm') : 'Would auto-apply (trial week)'));
-  if (r.location_bucket) chips.append(el('span', 'chip' + (r.location_bucket === 'check location' ? ' warn' : ''), PLACE[r.location_bucket] || nice(r.location_bucket)));
+  if (r.location_bucket) top.append(el('span', 'chip' + (placeOf(r) === 'check location' ? ' warn' : isRemote(r) ? ' good' : ''), PLACE[placeOf(r)] || nice(r.location_bucket)));
   if (r.cv_variant) chips.append(el('span', 'chip', 'CV: ' + cvName(r.cv_variant)));
   if (r.employer_tier && r.employer_tier != 3) chips.append(el('span', 'chip good', 'Employer tier ' + r.employer_tier));
   for (const g of (r.matched_good_to_have || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip good', nice(g)));
-  if (/AD TEXT NOT READ/.test(r.reason || '')) chips.append(el('span', 'chip warn', 'Full ad not read, open it'));
+  if (/AD TEXT NOT READ/.test(r.reason || '')) top.append(el('span', 'chip warn', 'Full ad not read, open it'));
   if (r.apply_how) chips.append(el('span', 'chip' + (r.apply_how === 'one-click' ? ' good' : ''), nice(r.source) + ': ' + r.apply_how));
   for (const p of (r.perks || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip perk', p));
-  mid.append(chips);
+  mid.append(top);
   if (r.gone) mid.append(el('div', 'toolsays', (st(r) === 'Applied' ? 'Applied' + (m.on ? ' ' + fmtDate(m.on) : '') + ' · ad ' : 'Not ')
       + 'seen in searches since ' + fmtDate(r.gone) + ': might be closed'));
   if (r.tool_status) mid.append(el('div', 'toolsays', `Apply run, ${fmtDate(r.tool_on)}: ${r.tool_status}${r.tool_detail ? ' (' + r.tool_detail + ')' : ''}`));
   if (r.skills || r.cv_match || r.cv_has || r.cv_missing) {
-    const s = el('div', 'skills');
-    const line = (label, text, cls) => { if (!text) return; const d = el('div'); d.append(el('b', '', label + ' '), el('span', cls, text)); s.append(d); };
+    const s = el('div', 'skills'), s2 = el('div', 'skills');
+    let to = s;
+    const line = (label, text, cls) => { if (!text) return; const d = el('div'); d.append(el('b', '', label + ' '), el('span', cls, text)); to.append(d); };
     if (r.skills) {
       line('Skills fit:', String(r.skills).replace(/%?$/, '%') + (r.level ? ' · level: ' + r.level : ''), '');
-      line('His strong skills it asks for:', r.matches, 'has');
       line('Gaps (asked, he is weak in):', r.gaps, 'miss');
+      to = s2;
+      line('His strong skills it asks for:', r.matches, 'has');
       line('CV:', r.cv_match, '');
       line('Shown in the CV:', r.cv_has, 'has');
       line('Add to the CV (he has it, the CV does not say it):', r.cv_missing, 'miss');
     } else {
-      line('CV match:', r.cv_match, '');
+      line('CV match:', r.cv_match, ''); to = s2;
       line('Skills asked that the CV has:', r.cv_has, 'has');
       line('Skills asked, not in the CV:', r.cv_missing, 'miss');
     }
-    mid.append(s);
+    mid.append(s); inner.append(s2);
   }
+  inner.append(chips, companyLinks(r));
 
   if (r.dropped) {
     const why = (r.reason || '').split('; ')[0].replace(/^-?DROPPED:\s*/, '');
     mid.append(el('div', 'dropwhy', 'Dropped because: ' + why));
   }
   if (r.ad_excerpt) {
-    const d = el('div', 'desc', r.ad_excerpt); mid.append(d);
-    const more = el('button', 'more', 'Show more'); more.onclick = () => { d.classList.toggle('open'); more.textContent = d.classList.contains('open') ? 'Show less' : 'Show more'; };
-    mid.append(more);
+    const d = el('div', 'desc', r.ad_excerpt); inner.append(d);
+    const sm = el('button', 'more', 'Show more'); sm.onclick = () => { d.classList.toggle('open'); sm.textContent = d.classList.contains('open') ? 'Show less' : 'Show more'; };
+    inner.append(sm);
   }
-  const why = el('details', 'why'); why.append(el('summary', '', `Why ${n} points`), points(r.reason)); mid.append(why);
+  const why = el('details', 'why'); why.append(el('summary', '', `Why ${n} points`), points(r.reason)); inner.append(why);
   const note = el('textarea'); note.placeholder = 'Notes: referral, contact, follow-up date…'; note.value = m.note || '';
   note.onchange = () => { (marks[r.url] ||= {}).note = note.value; save(); };
-  mid.append(note);
+  inner.append(note);
+  more.append(el('summary', '', m.note ? 'Details · has a note' : 'Details: skills, CV, ad, why ' + n + ' points, notes'), inner);
+  mid.append(more);
   box.append(mid);
 
   const acts = el('div', 'acts');
