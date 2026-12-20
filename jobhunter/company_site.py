@@ -20,8 +20,8 @@ from urllib.parse import urljoin, urlsplit
 from .collectors import ats
 from .config import TargetCompany
 
-BOARDS = {"weworkremotely", "himalayas"}          # boards whose own page is not the employer's
-BOARD_HOSTS = ("weworkremotely.com", "himalayas.app")
+BOARDS = {"weworkremotely", "himalayas", "remoteok", "jobicy", "workingnomads"}          # boards whose own page is not the employer's
+BOARD_HOSTS = ("weworkremotely.com", "himalayas.app", "remoteok.com", "jobicy.com", "workingnomads.com")
 RETRY_AFTER_DAYS = 14                              # look again for a job not found the first time
 _LINK = r"\s*:?\s*(https?://[^\s<>\"']+)"
 

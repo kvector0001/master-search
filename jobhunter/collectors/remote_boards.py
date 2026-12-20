@@ -1,6 +1,9 @@
-"""Remote-only job boards with open feeds: Himalayas (public jobs API) and We Work Remotely (RSS).
+"""Remote-only job boards with open feeds: Himalayas (public jobs API), We Work Remotely (RSS),
+and since 20 Dec 2026 Remote OK, Jobicy and Working Nomads (public JSON feeds).
 
-Both sites' robots.txt allow these paths (checked 17 Dec 2026). No login or email needed.
+The sites' robots.txt allow these paths (checked 17 and 20 Dec 2026). No login or email needed.
+Remote OK and Jobicy ask to be credited with a link back: every job keeps its link on their site and
+the page says "via Remote OK" / "via Jobicy".
 Every job is remote; `location` says who may apply ("Remote - India, United States",
 "Remote - Anywhere in the World"). Ads that limit the job to other countries in their text are
 skipped, since rules.location_bucket can only see the location line.
@@ -17,6 +20,9 @@ from .ats import Job
 
 HIMALAYAS = "https://himalayas.app/jobs/api/search?q={q}&offset={offset}"
 WWR = "https://weworkremotely.com/categories/{cat}.rss"
+REMOTEOK = "https://remoteok.com/api"
+JOBICY = "https://jobicy.com/api/v2/remote-jobs?count=100"
+WORKINGNOMADS = "https://www.workingnomads.com/api/exposed_jobs/"
 WWR_CATEGORIES = ["remote-management-and-finance-jobs", "remote-product-jobs",
                   "remote-back-end-programming-jobs", "remote-full-stack-programming-jobs",
                   "remote-devops-sysadmin-jobs", "all-other-remote-jobs"]
@@ -85,3 +91,52 @@ def weworkremotely(web: Web) -> tuple[list[Job], int]:
                             company=company.strip(), company_country="", location=f"Remote - {region}",
                             url=url, remote=True, description=text)
     return list(jobs.values()), skipped
+
+
+def _board_job(source: str, url: str, title: str, company: str, where: str, text: str,
+               posted: str = "", apply_url: str = "") -> Job:
+    j = Job(source=source, external_id=url, title=" ".join((title or "").split()), company=(company or "").strip(),
+            company_country="", location=f"Remote - {where or 'Worldwide'}", url=url, remote=True,
+            description=text, posted_at=(posted or "")[:10])
+    if apply_url and not any(h in apply_url for h in ("remoteok.com", "jobicy.com", "workingnomads.com")):
+        j.apply_url = apply_url
+    return j
+
+
+def _collect(source: str, items, fields) -> tuple[list[Job], int]:
+    jobs: dict[str, Job] = {}
+    skipped = 0
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        url, title, company, where, text, posted, apply_url = fields(it)
+        text = plain(text)
+        if not url or not title or url in jobs:
+            continue
+        if limited_elsewhere(title, f"{where} {text}"):
+            skipped += 1
+            continue
+        jobs[url] = _board_job(source, url, title, company, where, text, str(posted or ""), apply_url or "")
+    return list(jobs.values()), skipped
+
+
+def remoteok(web: Web) -> tuple[list[Job], int]:
+    """Remote OK's latest jobs (one call; the first item is their legal notice)."""
+    data = web.get(REMOTEOK, timeout=40).json()
+    return _collect("remoteok", data[1:] if isinstance(data, list) else [], lambda j: (
+        j.get("url"), j.get("position"), j.get("company"), j.get("location"), j.get("description"),
+        j.get("date"), j.get("apply_url")))
+
+
+def jobicy(web: Web) -> tuple[list[Job], int]:
+    data = web.get(JOBICY, timeout=40).json()
+    return _collect("jobicy", data.get("jobs") or [], lambda j: (
+        j.get("url"), j.get("jobTitle"), j.get("companyName"), j.get("jobGeo"), j.get("jobDescription"),
+        j.get("pubDate"), ""))
+
+
+def workingnomads(web: Web) -> tuple[list[Job], int]:
+    data = web.get(WORKINGNOMADS, timeout=40).json()
+    return _collect("workingnomads", data if isinstance(data, list) else [], lambda j: (
+        j.get("url"), j.get("title"), j.get("company_name"), j.get("location"), j.get("description"),
+        j.get("pub_date"), ""))

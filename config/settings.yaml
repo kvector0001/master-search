@@ -23,6 +23,9 @@ sources:
   email_alerts: true              # job-alert emails in the candidate's alert inbox (read-only); Hirist so far
   himalayas: true                 # remote-only board, public jobs API (added 17 Dec 2026)
   weworkremotely: true            # remote-only board, public RSS feeds (added 17 Dec 2026)
+  remoteok: true                  # remote-only board, public JSON feed, credit + link back (added 20 Dec 2026)
+  jobicy: true                    # remote-only board, public JSON feed, credit + link back (added 20 Dec 2026)
+  workingnomads: true             # remote-only board, public JSON feed (added 20 Dec 2026)
 
 rate_limits:
   page_delay_seconds: [4, 9]      # random delay range between page loads

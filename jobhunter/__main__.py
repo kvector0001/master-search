@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from . import checks, company_site, cvmatch, extract, report, rules, score, sheet, signin, sources
+from . import checks, company_site, cvmatch, employers, extract, report, rules, score, sheet, signin, sources
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -126,7 +126,9 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
                      + (f"; not read: {', '.join(trouble)}" if trouble else ""))
     theirs = {c.id: [j for t in c.watch_list for j in found.get(t.company.casefold(), [])]
               for c in candidates}
+    board_jobs: list[ats.Job] = []
     for board in _remote_boards(settings, web, candidates, manual):
+        board_jobs += board
         for c in candidates:
             theirs[c.id] += board
     if settings.sources.get("naukri") and use_naukri:
@@ -141,6 +143,13 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
                      if not score.quick_check(j, c.prefs).dropped}
     _add_ad_texts(settings, web, list(worth_opening.values()))
     _company_postings(settings, web, list(worth_opening.values()))
+    careers = company_site.known_careers(ROOT)
+    for c in candidates:
+        try:
+            n = employers.update(settings, web, c, board_jobs, careers)
+            print(f"  employers to watch for {c.id}: {len(employers.load(settings, c.id))} ({n} new)", flush=True)
+        except Exception as e:  # suggestions only: never stops the run
+            manual.append(f"Employers to watch for {c.id}: not updated ({type(e).__name__}: {str(e)[:100]})")
     # Word rarity for the CV match, learned from every ad read this run.
     cvmatch.set_corpus({j.url: j.description for jobs in [*found.values(), *theirs.values()]
                         for j in jobs}.values())
@@ -199,7 +208,10 @@ def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
     """Jobs from the remote-only boards switched on in settings, shared by all candidates."""
     titles = [t for c in candidates for role in c.prefs.roles.values() for t in role.titles]
     readers = {"himalayas": lambda: remote_boards.himalayas(web, titles),
-               "weworkremotely": lambda: remote_boards.weworkremotely(web)}
+               "weworkremotely": lambda: remote_boards.weworkremotely(web),
+               "remoteok": lambda: remote_boards.remoteok(web),
+               "jobicy": lambda: remote_boards.jobicy(web),
+               "workingnomads": lambda: remote_boards.workingnomads(web)}
     out = []
     for name, read in readers.items():
         if not settings.sources.get(name):
@@ -657,8 +669,31 @@ def apply_link(settings: Settings, link: str) -> int:
     return 0
 
 
+class _Tee:
+    """Writes to the screen and to the log file at once, so the run window shows its progress."""
+
+    def __init__(self, screen, log):
+        self.screen, self.log = screen, log
+
+    def write(self, text):
+        for out in (self.screen, self.log):
+            try:
+                out.write(text)
+                out.flush()
+            except (OSError, ValueError, UnicodeError):  # a closed window must not stop the run
+                pass
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="jobhunter")
+    parser.add_argument("--log", help="also write everything shown to this file (appended)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("check", help="validate settings and candidate folders")
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
@@ -690,6 +725,9 @@ def main() -> int:
     p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
     p.add_argument("link")
     args = parser.parse_args()
+    if args.log:
+        log = open(args.log, "a", encoding="utf-8", buffering=1)
+        sys.stdout, sys.stderr = _Tee(sys.stdout, log), _Tee(sys.stderr, log)
     try:
         settings = load_settings()
         if args.command == "setup-sheet":

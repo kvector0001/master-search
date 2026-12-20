@@ -24,7 +24,7 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .stat.on{border-color:var(--acc);background:var(--accbg)}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
-#srclist{padding:0 16px 12px}.src{display:grid;grid-template-columns:18px 150px 120px 1fr;gap:4px 10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
+#srclist,#emplist{padding:0 16px 12px}#emplist>p{margin:0 0 6px}.src{display:grid;grid-template-columns:18px 150px 120px 1fr;gap:4px 10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
 .src .dot{width:10px;height:10px;border-radius:50%;margin-top:6px}.src .ok{background:#1a7f37}.src .partial{background:#bf8700}.src .failed{background:#b42318}
 .src .when{color:var(--mute)}.src.failed-row .what{color:#b42318}
 @media (max-width:700px){.src{grid-template-columns:18px 1fr}.src .when,.src .what{grid-column:2}}
@@ -99,6 +99,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
   <div id="signbar"></div>
+  <details class="box" id="empbox" hidden><summary id="emphead">Employers to watch</summary><div id="emplist"></div></details>
   <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
   <div class="nudge" id="nudge" hidden></div>
 
@@ -241,6 +242,25 @@ function stats() {
     box.append(b);
   }
 }
+
+// ----- Employers to watch: firms posting his titles on the remote boards, not yet on the watch list -----
+(function empBox() {
+  const list = D.employers || [];
+  if (!list.length) return;
+  const box = $('empbox'), body = $('emplist'); box.hidden = false;
+  const readable = list.filter(e => e.readable).length;
+  $('emphead').textContent = `Employers to watch: ${list.length} firms post your kind of remote job (${readable} with careers sites the tool can read)`;
+  body.append(el('p', 'sub2', 'Seen on the remote boards with your titles in the last 45 days. Ask Claude to add the good ones to your company list: the tool then reads their own careers site every day (free to apply there).'));
+  for (const e of list.slice(0, 40)) {
+    const row = el('div', 'src');
+    const link = e.careers_url || e.website || ('https://www.google.com/search?q=' + encodeURIComponent(e.company + ' careers'));
+    const a = el('a', '', e.careers_url ? 'careers ↗' : e.website ? 'website ↗' : 'search ↗'); a.href = safe(link); a.target = '_blank'; a.rel = 'noopener noreferrer';
+    const what = el('span', 'what'); what.append(`${e.jobs} job${e.jobs > 1 ? 's' : ''}: ${e.titles.join('; ')} · `, a);
+    row.append(el('span', 'dot ' + (e.readable ? 'ok' : 'partial')), el('b', '', e.company),
+      el('span', 'when', e.readable ? 'readable (' + e.readable + ')' : 'check by hand'), what);
+    body.append(row);
+  }
+})();
 
 // ----- Sources: how each one did in the latest run (red = failed, amber = partly) -----
 (function srcBox() {
@@ -542,8 +562,8 @@ function card(r) {
     const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
     cs.target = '_blank'; cs.rel = 'noopener noreferrer'; cs.onclick = a.onclick;
     o.className = 'btn'; acts.append(cs);
-  } else if (['weworkremotely', 'himalayas'].includes(r.source)) {
-    const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:linkedin.com -site:indeed.com`;
+  } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads'].includes(r.source)) {
+    const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:remoteok.com -site:jobicy.com -site:workingnomads.com -site:linkedin.com -site:indeed.com`;
     const fs = el('a', 'btn', 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
     fs.target = '_blank'; fs.rel = 'noopener noreferrer'; fs.title = 'Google search for this job on the employer\'s own careers site';
     acts.append(fs);

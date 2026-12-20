@@ -166,6 +166,8 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
                       if s in signin.SITES}
     from . import sources
     data["sources"] = sources.for_page(settings, c.id)
+    from . import employers
+    data["employers"] = employers.for_page(settings, c.id)
     data["local"] = not public   # the laptop copy can open the sign-in window; the phone copy cannot
     if public:
         data["autoapply"] = []
