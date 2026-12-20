@@ -562,7 +562,7 @@ function card(r) {
     const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
     cs.target = '_blank'; cs.rel = 'noopener noreferrer'; cs.onclick = a.onclick;
     o.className = 'btn'; acts.append(cs);
-  } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads'].includes(r.source)) {
+  } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads', 'linkedin', 'instahyre'].includes(r.source)) {
     const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:remoteok.com -site:jobicy.com -site:workingnomads.com -site:linkedin.com -site:indeed.com`;
     const fs = el('a', 'btn', 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
     fs.target = '_blank'; fs.rel = 'noopener noreferrer'; fs.title = 'Google search for this job on the employer\'s own careers site';

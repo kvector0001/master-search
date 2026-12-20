@@ -38,6 +38,6 @@ def test_years_in_the_listing_are_checked_without_the_ad():
 
 
 def test_sites_without_a_reader_are_counted():
-    other = e.Alert("linkedin", "jobs@linkedin.com", "New jobs", "", "<p>x</p>", "")
+    other = e.Alert("naukri", "jobs@naukri.com", "New jobs", "", "<p>x</p>", "")
     jobs, waiting = e.jobs_from_alerts([HIRIST, other])
-    assert len(jobs) == 2 and waiting == {"linkedin": 1}
+    assert len(jobs) == 2 and waiting == {"naukri": 1}

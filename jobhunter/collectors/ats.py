@@ -319,6 +319,15 @@ def ad_text(web: Web, job: Job) -> str:
         _, (host, tenant, site) = _match(job.url)
         info = web.get(f"https://{host}/wday/cxs/{tenant}/{site}{job.external_id}").json()
         return plain(info["jobPostingInfo"]["jobDescription"])
+    if job.source in ("iimjobs", "hirist"):
+        # Their job pages fill the ad in the browser from this public job-details address.
+        host = "gladiator.iimjobs.com" if job.source == "iimjobs" else "gladiator.hirist.tech"
+        jid = re.search(r"-(\d+)/?$", parts.path)
+        if not jid:
+            return ""
+        data = web.get(f"https://{host}/job/detail?jobcode={jid[1]}",
+                       headers={"accept": "application/json"}).json().get("data") or {}
+        return plain(data.get("introText"))
     if job.source == "phenom":
         return plain((_job_posting(web.get(job.url).text) or {}).get("description"))
     return ""

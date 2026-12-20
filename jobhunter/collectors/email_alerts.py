@@ -191,7 +191,83 @@ def hirist(alert: Alert) -> list[Job]:
     return jobs
 
 
-PARSERS = {"hirist": hirist}
+def _company(name: str) -> TargetCompany:
+    name = " ".join((name or "").replace("\u2606", "").split()) or "Not stated"
+    if AGENCY.search(name):
+        name += " (agency)"
+    return TargetCompany(company=name, country="")
+
+
+def _blocks(alert: Alert, href_has: str):
+    """(link, [text parts]) for each link in the email whose address contains href_has."""
+    for _, href, body in re.findall(r'(?s)<a[^>]+href=(["\'])(.+?)\1[^>]*>(.*?)</a>', alert.html):
+        href = html_lib.unescape(href)
+        if href_has in href:
+            parts = [" ".join(html_lib.unescape(p).split()) for p in re.split(r"<[^>]+>", body)]
+            yield href, [p for p in parts if re.search(r"\w", p)]   # drops "☆" and similar marks
+
+
+def linkedin(alert: Alert) -> list[Job]:
+    """LinkedIn job-alert digest: "Title | Company · Place | extras" per job. Collect only (D2):
+    LinkedIn pages are never opened by the tool; the full ad comes from the employer's own site
+    when the tool can find it, else the person opens the link."""
+    jobs, seen = [], set()
+    # The title is a link; "Company · Place" follows it outside the link, up to the next job link.
+    pieces = re.split(r'(<a[^>]+href="https://www\.linkedin\.com/comm/jobs/view/\d+[^"]*"[^>]*>)', alert.html)
+    for k in range(1, len(pieces) - 1, 2):
+        jid = re.search(r"/jobs/view/(\d+)", pieces[k])
+        parts = [" ".join(html_lib.unescape(x).split()) for x in re.split(r"<[^>]+>", pieces[k + 1])]
+        parts = [x for x in parts if x]
+        if not jid or jid[1] in seen or len(parts) < 2 or "·" not in parts[1]:
+            continue
+        seen.add(jid[1])
+        company, _, place = parts[1].partition("·")
+        place = place.strip()
+        jobs.append(_job("linkedin", _company(company), jid[1], parts[0], place,
+                         f"https://www.linkedin.com/jobs/view/{jid[1]}/", posted_at=alert.sent,
+                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+    return jobs
+
+
+def iimjobs(alert: Alert) -> list[Job]:
+    """iimjobs alerts: "Title Company · 15-20 Yrs · City" per job. The tracked link carries the job
+    address in its `redirect` part, which is kept without its query; the tracking link is never followed."""
+    from urllib.parse import parse_qs
+    jobs, seen = [], set()
+    for href, parts in _blocks(alert, "iimjobs.com"):
+        target = (parse_qs(urlsplit(href).query).get("redirect") or [href])[0]
+        u = urlsplit(target)
+        jid = re.search(r"^/j/.*?-(\d+)/?$", u.path)
+        text = " ".join(parts)
+        if not jid or jid[1] in seen or "·" not in text:
+            continue
+        seen.add(jid[1])
+        bits = [b.strip() for b in text.split("·")]
+        years = next((b for b in bits if re.search(r"\bYrs?\b", b, re.I)), "")
+        place = bits[-1] if bits[-1] != years else ""
+        # The first bit is "Title Company": the company is in the link ("/j/<company>-<title>-<id>")
+        # only sometimes, so the split uses the job page later; here the title is taken from the parts.
+        title, company = (parts[0], parts[1].split("·")[0]) if len(parts) > 1 else (bits[0], "")
+        jobs.append(_job("iimjobs", _company(company), jid[1], title.split("·")[0], place,
+                         f"https://{u.netloc}{u.path}", posted_at=alert.sent,
+                         experience=f"{years} experience" if years else ""))
+    return jobs
+
+
+def instahyre(alert: Alert) -> list[Job]:
+    """Instahyre "interested in these jobs?" email: Title, Company, City per job."""
+    jobs, seen = [], set()
+    for href, parts in _blocks(alert, "instahyre.com"):
+        url = _real_link(href)
+        jid = re.search(r"/job-(\d+)-", urlsplit(url).path)
+        if not jid or jid[1] in seen or len(parts) < 3:
+            continue
+        seen.add(jid[1])
+        jobs.append(_job("instahyre", _company(parts[1]), jid[1], parts[0], parts[2], url, posted_at=alert.sent))
+    return jobs
+
+
+PARSERS = {"hirist": hirist, "linkedin": linkedin, "iimjobs": iimjobs, "instahyre": instahyre}
 
 
 def jobs_from_alerts(alerts: list[Alert]) -> tuple[list[Job], dict[str, int]]:
