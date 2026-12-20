@@ -3,11 +3,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>__TITLE__</title>
+<script>try{const t=localStorage.getItem('mastersearch:theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--ink:#1b2130;--mute:#5f6b7d;--faint:#8a94a6;--line:#e3e6eb;--acc:#2754c5;--accbg:#eaf0ff;
 --hi:#0f7a43;--hibg:#e4f5ec;--mid:#8a5300;--midbg:#fff2d9;--lo:#4b5563;--lobg:#eef0f3;--bad:#b42318;--badbg:#fdecea}
-@media (prefers-color-scheme:dark){:root{--bg:#121418;--card:#1b1e24;--ink:#e7e9ee;--mute:#a3adbd;--faint:#7d8798;--line:#2b3039;
+/* Dark: follows the device unless the person picked Light or Dark (button at the top). */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121418;--card:#1b1e24;--ink:#e7e9ee;--mute:#a3adbd;--faint:#7d8798;--line:#2b3039;
 --acc:#86a8ff;--accbg:#1f2a44;--hi:#6fd19b;--hibg:#16352a;--mid:#f0c060;--midbg:#3a2d10;--lo:#c3c8d0;--lobg:#2a2e36;--bad:#ff8a80;--badbg:#3b1d1b}}
+:root[data-theme=dark]{--bg:#121418;--card:#1b1e24;--ink:#e7e9ee;--mute:#a3adbd;--faint:#7d8798;--line:#2b3039;
+--acc:#86a8ff;--accbg:#1f2a44;--hi:#6fd19b;--hibg:#16352a;--mid:#f0c060;--midbg:#3a2d10;--lo:#c3c8d0;--lobg:#2a2e36;--bad:#ff8a80;--badbg:#3b1d1b}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 a{color:var(--acc)}button,input,select,textarea{font:inherit;color:inherit}
@@ -25,8 +29,8 @@ h1{font-size:24px;line-height:1.2;margin:0}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
 #srclist,#emplist{padding:0 16px 12px}#emplist>p{margin:0 0 6px}.src{display:grid;grid-template-columns:18px 150px 120px 1fr;gap:4px 10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
-.src .dot{width:10px;height:10px;border-radius:50%;margin-top:6px}.src .ok{background:#1a7f37}.src .partial{background:#bf8700}.src .failed{background:#b42318}
-.src .when{color:var(--mute)}.src.failed-row .what{color:#b42318}
+.src .dot{width:10px;height:10px;border-radius:50%;margin-top:6px}.src .ok{background:#1a7f37}.src .partial{background:#bf8700}.src .failed{background:var(--bad)}
+.src .when{color:var(--mute)}.src.failed-row .what{color:var(--bad)}
 @media (max-width:700px){.src{grid-template-columns:18px 1fr}.src .when,.src .what{grid-column:2}}
 details.box>summary::-webkit-details-marker{display:none}
 details.box>summary::before{content:"▸ ";color:var(--faint)}details.box[open]>summary::before{content:"▾ "}
@@ -76,6 +80,11 @@ aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);ov
 .points li{display:contents}.points .p{color:var(--hi);font-weight:600;text-align:right}.points .lbl{color:var(--mute)}
 .dropwhy{margin-top:6px;background:var(--badbg);color:var(--bad);border-radius:6px;padding:4px 8px;font-size:12.5px;width:max-content;max-width:100%}
 textarea{width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--bg);resize:vertical;min-height:32px;font-size:13px}
+.toprow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.theme{flex:none}
+.bm{font-weight:600}.bm.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.srcpill{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:1px 8px;border-radius:999px;margin-right:6px;
+color:var(--c);border:1px solid var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);vertical-align:1px}
 .acts{display:flex;flex-direction:column;gap:7px}.acts .btn{width:100%;text-align:center}
 .stamp{font-size:11.5px;color:var(--faint);text-align:center}
 .empty{color:var(--mute);text-align:center;padding:60px 20px;background:var(--card);border:1px dashed var(--line);border-radius:12px}
@@ -86,8 +95,8 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 .ok{color:var(--hi)}.quiet{color:var(--mute)}.no{color:var(--bad)}
 
 .nudge{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg)}
-.signout{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid #b42318;border-radius:10px;padding:10px 14px;background:#fdecea}
-.signout b{color:#b42318}.signout .sub2{color:var(--mute);font-size:12.5px}
+.signout{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--bad);border-radius:10px;padding:10px 14px;background:var(--badbg)}
+.signout b{color:var(--bad)}.signout .sub2{color:var(--mute);font-size:12.5px}
 .nudge.due{border-color:var(--mid);background:var(--midbg)}.nudge b{font-weight:650}.nudge .sub2{color:var(--mute);font-size:12.5px}
 .filtersToggle{display:none}
 @media (max-width:860px){table{display:block;overflow-x:auto;max-width:100%}.layout{grid-template-columns:minmax(0,1fr)}main{min-width:0}.resulthead{flex-wrap:wrap}aside{position:static;max-height:none;display:none}aside.show{display:block}
@@ -95,7 +104,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 </style></head><body>
 
 <section class="top"><div class="wrap">
-  <h1 id="h"></h1>
+  <div class="toprow"><h1 id="h"></h1><button class="btn theme" id="theme" title="Switch light / dark"></button></div>
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
   <div id="signbar"></div>
@@ -199,13 +208,24 @@ const st = r => (marks[r.url] || {}).status || '';
 const nice = s => (s || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const cvName = v => (v || '').split(/[\\/]/).pop().replace(/\.\w+$/, '').replace(/_/g, ' ');
 const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}) : '';
+// Where the job was found, as a coloured tag on every card.
+const SOURCES = {naukri: ['Naukri', '#2f7bd8'], linkedin: ['LinkedIn', '#0a66c2'], iimjobs: ['iimjobs', '#e8590c'],
+  hirist: ['Hirist', '#7048e8'], instahyre: ['Instahyre', '#0ca678'], weworkremotely: ['We Work Remotely', '#868e96'],
+  himalayas: ['Himalayas', '#1098ad'], remoteok: ['Remote OK', '#d6336c'], jobicy: ['Jobicy', '#ae3ec9'],
+  workingnomads: ['Working Nomads', '#37b24d'], manual: ['Added by you', '#f08c00']};
+function srcPill(r) {
+  const [name, color] = SOURCES[r.source] || ['Company site', '#12b886'];
+  const p = el('span', 'srcpill', name); p.style.setProperty('--c', color);
+  p.title = SOURCES[r.source] ? 'Found on ' + name : 'Found on the employer\'s own careers site (' + nice(r.source) + ')';
+  return p;
+}
 const PLACE = {'near home': 'Near home', 'check location': 'City, area not stated', 'remote': 'Remote',
                'remote, check country': 'Remote, check India is allowed'};
 // A remote ad that names no country ("Anywhere in the World") is remote, only the country needs a check.
 const placeOf = r => r.location_bucket === 'check location' && /\b(remote|anywhere|worldwide|work from home)\b/i.test(r.location || '')
   && !/hybrid|office|on-?site/i.test(r.location || '') ? 'remote, check country' : r.location_bucket;
 const isRemote = r => /^remote/.test(placeOf(r) || '');
-const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['new', 'New today', 'found in the latest run'],
+const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['saved', 'Bookmarked', 'your quick picks'], ['new', 'New today', 'found in the latest run'],
                ['Applied', 'Applied', 'marked applied'], ['history', 'History', 'applied, or might be closed'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
 const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
@@ -222,9 +242,18 @@ $('lede').textContent = D.rows.length
   ? `${listed.length} matching jobs from ${companiesWithJobs} companies, found on job boards, alert emails and company career sites, and scored against ${D.name.split(' ')[0]}'s profile. Last search: ${fmtDate(D.latest)}. Page updated ${D.built}.`
   : `No jobs yet. Page updated ${D.built}.`;
 
+(function themeButton() {
+  const b = $('theme'), root = document.documentElement;
+  const dark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const draw = () => { b.textContent = dark() ? '☀ Light mode' : '☾ Dark mode'; };
+  b.onclick = () => { root.dataset.theme = dark() ? 'light' : 'dark'; localStorage.setItem('mastersearch:theme', root.dataset.theme); draw(); };
+  draw();
+})();
+
 function counts() {
-  const c = {todo: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
+  const c = {todo: 0, saved: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
   for (const r of D.rows) {
+    if ((marks[r.url] || {}).saved) c.saved++;
     if (r.dropped) { c.dropped++; continue; }
     const s = st(r);
     if (s === 'Applied' || r.gone) c.history++;
@@ -270,7 +299,7 @@ function stats() {
   const bad = list.filter(x => x.state === 'failed').length, part = list.filter(x => x.state === 'partial').length;
   $('srchead').textContent = 'Sources: ' + (bad ? `${bad} failed` : 'all read') + (part ? `, ${part} partly` : '')
     + ' · ' + list.map(x => x.name).join(', ');
-  if (bad) { box.open = true; $('srchead').style.color = '#b42318'; }
+  if (bad) { box.open = true; $('srchead').style.color = 'var(--bad)'; }
   for (const x of list) {
     const row = el('div', 'src' + (x.state === 'failed' ? ' failed-row' : ''));
     const when = x.at ? fmtDate(x.at.slice(0, 10)) + ' ' + x.at.slice(11) : '';
@@ -425,7 +454,8 @@ function visible() {
     if (onlyAuto && !r.auto_pick) return false;
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
     for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
-    if (view === 'dropped' ? !r.dropped : r.dropped) return false;
+    if (view === 'saved') { if (!(marks[r.url] || {}).saved) return false; }
+    else if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
     // History: everything applied to, and listed jobs no longer found (might be closed).
     if (view === 'history' && !(s === 'Applied' || r.gone)) return false;
@@ -481,7 +511,7 @@ function card(r) {
   mid.append(a);
   if (!r.dropped && r.date_found === D.latest) mid.append(el('span', 'new', 'NEW'));
   const meta = el('div', 'meta'); const co = el('b', '', r.company);
-  meta.append(co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found), 'via ' + nice(r.source)].join(' · '));
+  meta.append(srcPill(r), co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found)].join(' · '));
   mid.append(meta);
   // One line for every job: what the ad asks and pays (NA when the ad does not say).
   const facts = el('div', 'facts');
@@ -556,7 +586,12 @@ function card(r) {
   ap.onclick = () => mark(r, 'Applied');
   const sk = el('button', 'btn' + (m.status === 'Skip' ? ' on-skip' : ''), m.status === 'Skip' ? '✕ Skipped' : 'Skip');
   sk.onclick = () => mark(r, 'Skip');
-  acts.append(o);
+  const bm = el('button', 'btn bm' + (m.saved ? ' on' : ''), m.saved ? '★ Bookmarked' : '☆ Bookmark');
+  bm.title = 'Keep this job in the Bookmarked list (saved in this browser)';
+  bm.onclick = () => { const x = (marks[r.url] ||= {}); x.saved = !x.saved; save();
+    bm.className = 'btn bm' + (x.saved ? ' on' : ''); bm.textContent = x.saved ? '★ Bookmarked' : '☆ Bookmark';
+    stats(); if (view === 'saved' && !x.saved) render(); };
+  acts.append(bm, o);
   // Boards that charge to apply (We Work Remotely): the same job on the employer's own site.
   if (r.apply_url && /^https?:\/\//i.test(r.apply_url)) {
     const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
