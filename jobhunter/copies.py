@@ -6,7 +6,10 @@ script, so the job cannot be scored on skills. Two ways to a full ad (21 Dec 202
      same company, same title words -> its ad text and link;
   2. DATA/second_links.csv, filled by hand or by a one-off web search: the copy's link, or the
      company's hiring-system board (Greenhouse, Workday...), where the tool then finds the posting
-     with the same title and reads it through the usual feed (robots.txt obeyed).
+     with the same title and reads it through the usual feed (robots.txt obeyed);
+  3. freehire.me, a job aggregator with a public JSON API that invites scripts (no key, free for
+     personal use): one search per job, company + title, full ad in the answer. Found or not, the
+     answer is kept in second_links.csv and asked again only after RETRY_DAYS.
 The board's own link stays the main link; the copy is shown as a second link ("Also on ...").
 """
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import csv
 import re
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .collectors import ats
@@ -23,6 +26,8 @@ from .config import TargetCompany
 
 BLOCKED = {"glassdoor", "indeed"}          # boards a script cannot open
 FILE = "second_links.csv"                  # in DATA\ (git-ignored)
+FREEHIRE = "https://freehire.me/api/v1/agent/jobs/search"
+RETRY_DAYS = 7
 COLUMNS = ["job_url", "company", "title", "also_url", "careers_url", "where", "note", "checked_on"]
 _FIRM_TAIL = re.compile(r"\b(pvt|private|ltd|limited|inc|llc|plc|corp|corporation|india|technologies|"
                         r"technology|solutions|services|systems|global|group|co)\b\.?")
@@ -137,3 +142,51 @@ def attach(jobs: list, pool: list[tuple[str, str, str, str]], root: Path) -> int
                 j.description = t
             n += 1
     return n
+
+
+def _freehire(web, company: str, title: str) -> tuple[str, str, str]:
+    """(link to the posting on freehire, full ad text, note) for the same job, or ('', '', why)."""
+    data = web.get(FREEHIRE, params={"q": f"{title} {company}", "limit": 20,
+                                      "description_format": "text"}).json().get("data") or []
+    hits = [h for h in data if firm(h.get("company", "")) == firm(company) and twin(h.get("title", ""), title)]
+    if not hits:
+        return "", "", "not on freehire"
+    hits.sort(key=lambda h: (h.get("reality") or {}).get("class") != "fresh")
+    h = hits[0]
+    note = "ad read from freehire" + (f" ({len(hits)} similar postings, the newest used)" if len(hits) > 1 else "")
+    return f"https://freehire.me/jobs/{h['public_slug']}", (h.get("description") or "").strip(), note
+
+
+def look_up(web, db: sqlite3.Connection, root: Path, jobs: list, errors=(Exception,)) -> int:
+    """Blocked-board jobs with no copy yet: search freehire once (again after RETRY_DAYS). The ad
+    goes to the ad cache under the blocked board's link; the copy's link to second_links.csv."""
+    rows = load(root)
+    by_url = {r["job_url"]: r for r in rows}
+    have = {u for (u,) in db.execute("SELECT url FROM ad WHERE length(text) >= 600")}
+    stale = (date.today() - timedelta(days=RETRY_DAYS)).isoformat()
+    found = 0
+    for j in jobs:
+        if j.source not in BLOCKED or j.url in have or len(j.description or "") >= 600:
+            continue
+        r = by_url.get(j.url)
+        if r and (r["careers_url"] or r["checked_on"] >= stale):
+            continue                    # a board to read (resolve), or asked freehire lately
+        try:
+            link, text, note = _freehire(web, j.company, j.title)
+        except errors as e:
+            print(f"  freehire not read ({type(e).__name__}); trying again next run", flush=True)
+            break
+        if r is None:
+            r = by_url[j.url] = {k: "" for k in COLUMNS} | {"job_url": j.url, "company": j.company, "title": j.title}
+            rows.append(r)
+        r["checked_on"] = date.today().isoformat()
+        if r["also_url"] and r["also_url"] != link:     # a link given by hand stays the second link
+            r["note"] = "; ".join(filter(None, [r["note"], note]))
+        else:
+            r.update(also_url=link, where="freehire" if link else "", note=note)
+        if link and len(text) >= 600:
+            found += 1
+            with db:
+                db.execute("INSERT OR REPLACE INTO ad VALUES (?, ?, ?)", (j.url, text, date.today().isoformat()))
+    save(root, rows)
+    return found

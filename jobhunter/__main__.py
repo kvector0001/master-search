@@ -380,13 +380,17 @@ def _copies(settings: Settings, web: Web | None, candidates: list[Candidate], jo
             copies.resolve(web, db, ROOT, errors=(Blocked, httpx.HTTPError, ats.Unsupported, KeyError,
                                                    IndexError, TypeError, ValueError))
         cache = dict(db.execute("SELECT url, text FROM ad"))
+        pool = _saved_pool(settings, candidates, cache) + [
+            (j.company, j.title, j.url, j.description) for j in jobs if j.source not in copies.BLOCKED]
+        copies.attach(blocked, pool, ROOT)                  # twins first: no search needed for those
+        if web is not None:
+            copies.look_up(web, db, ROOT, blocked, errors=(Blocked, httpx.HTTPError, KeyError, ValueError))
+            cache = dict(db.execute("SELECT url, text FROM ad"))
     finally:
         db.close()
     for j in blocked:
         if len(j.description or "") < 600 and len(cache.get(j.url, "")) >= 600:
             j.description = cache[j.url]
-    pool = _saved_pool(settings, candidates, cache) + [
-        (j.company, j.title, j.url, j.description) for j in jobs if j.source not in copies.BLOCKED]
     n = copies.attach(blocked, pool, ROOT)
     print(f"  Glassdoor/Indeed jobs: {n} of {len(blocked)} found somewhere readable", flush=True)
     sources.note("second links", sources.OK, f"{n} of {len(blocked)} Glassdoor/Indeed jobs found on another site")
@@ -833,6 +837,19 @@ def main() -> int:
                 finally:
                     db.close()
                 print(f"{n} ads read from the copies in DATA/{copies.FILE}")
+                for c in chosen:
+                    saved = [r for r in report.load_rows(settings.output(c.id)) if r.get("source") in copies.BLOCKED
+                             and not r["dropped"]]      # a dropped title is not worth a search
+                    jobs = [ats.Job(source=r["source"], external_id=r["url"], title=r["title"], company=r["company"],
+                                    company_country="", location=r["location"], url=r["url"],
+                                    also_url=r.get("also_url", "")) for r in saved]
+                    db = _ad_cache(settings)
+                    try:
+                        found = copies.look_up(Web(settings.rate_limits.page_delay_seconds), db, ROOT, jobs,
+                                               errors=(Blocked, httpx.HTTPError, KeyError, ValueError))
+                    finally:
+                        db.close()
+                    print(f"{c.id}: {found} of {len(jobs)} Glassdoor/Indeed jobs read from freehire")
                 for c in chosen:
                     n, d = recheck_saved(settings, c)
                     print(f"{c.id}: {n} saved jobs scored again, {d} newly dropped; page: {report.write(settings, c)}")

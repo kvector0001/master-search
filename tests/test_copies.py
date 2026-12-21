@@ -17,3 +17,17 @@ def test_attach_copies_a_twin_from_another_source(tmp_path):
     assert copies.attach([gd], pool, tmp_path) == 1
     assert gd.also_url == "https://www.naukri.com/job/9" and gd.also_where == "Naukri"
     assert gd.description == "x" * 700
+
+
+def test_freehire_picks_same_firm_and_title():
+    class R:
+        def json(self):
+            return {"data": [
+                {"public_slug": "a", "company": "Other", "title": "Principal Architect", "description": "x" * 900},
+                {"public_slug": "b", "company": "jacobs", "title": "Principal - AI Architect", "description": "y" * 900,
+                 "reality": {"class": "fresh"}}]}
+    class W:
+        def get(self, url, **kw):
+            return R()
+    link, text, note = copies._freehire(W(), "Jacobs", "Principal - AI Architect")
+    assert link == "https://freehire.me/jobs/b" and text == "y" * 900
