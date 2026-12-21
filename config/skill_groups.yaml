@@ -116,6 +116,10 @@ node.js:
   words: [Node.js, NodeJS, "=Node", TypeScript, Express.js, NestJS]
 python:
   words: [Python, Django, Flask, FastAPI]
+angular:
+  words: [Angular, AngularJS, Angular.js]
+graphql:
+  words: [GraphQL]
 managing managers:
   words: [managers of managers, manage managers, managing managers, lead managers, leading managers,
           manage engineering managers, managing engineering managers, team of managers,
@@ -184,6 +188,14 @@ ml and data science:
           train models, feature engineering, "=MLOps", PyTorch, TensorFlow, scikit-learn,
           statistical modeling, statistical modelling, computer vision, recommendation systems,
           ML engineering, ML models, ML engineer, ML platform]
+infrastructure as code:
+  kind: stack
+  words: [Terraform, infrastructure as code, infrastructure-as-code, "=IaC", Pulumi]
+ai platform engineering:
+  kind: stack
+  words: ["=RAG", retrieval augmented generation, retrieval-augmented generation, "=LLMOps", vector stores,
+          vector store, vector database, vector databases, embeddings, model serving, inference systems,
+          inference serving, model deployment, fine-tuning, fine tuning, evaluation harnesses]
 snowflake and databricks:
   kind: stack
   words: [Snowflake, Databricks]

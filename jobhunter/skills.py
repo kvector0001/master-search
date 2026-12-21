@@ -33,10 +33,12 @@ MUST_CUE = re.compile(
     r"proficiency|knowledge|background|skills?)\b|\bexpert(?:ise)?\s+in\b|\bproficien(?:t|cy)\s+(?:in|with)\b|"
     r"\bhands-on\s+(?:experience|expertise)\b|\b\d{1,2}\+?\s*(?:years|yrs)\b", re.I)
 NICE_CUE = re.compile(
-    r"nice[- ]to[- ]have|good[- ]to[- ]have|\bpreferred\b|\bpreferably\b|\ba plus\b|\bis a plus\b|\bplus\b|"
+    r"nice[- ]to[- ]have|good[- ]to[- ]have|\bpreferred\b|\bpreferably\b|\ba plus\b|\bis a plus\b|\bplus point\b|"
     r"\bbonus\b|\bdesirable\b|\badvantage(?:ous)?\b|\bideally\b|\bexposure\b|\bfamiliar(?:ity)?\b|"
     r"\bgood understanding\b|\bbasic (?:knowledge|understanding)\b|\bawareness\b|\bwould be great\b|"
     r"\bnot required\b|\boptional\b", re.I)
+# "Angular (primary)", "Java / J2EE (mandatory)": a must even inside a long run-on ad (21 Dec 2026).
+LOCAL_MUST = re.compile(r"^[^.;,()]{0,25}\(\s*(?:mandatory|primary|must(?:[- ]have)?|required|essential)\s*\)", re.I)
 TAG_LINE = re.compile(r"(?:key\s*)?skills?\s*:", re.I)   # "Skills: agile, aws, ..." from the board
 LONG_SENTENCE = 45   # a run-on block this long: a "must" in it says little about any one skill
 HEADINGS = [  # (pattern at the start of a line or before ":", section weight, firm)
@@ -160,10 +162,15 @@ def ask_map(title: str, text: str, rated: dict[str, int]) -> dict[str, Asked]:
                 continue
             if rated.get(name, 3) < 3 and all(_alternative(sentence, h, strong, g) for h in hits):
                 continue        # "Java or .NET": met by the skill he has
+            w, f = weight, firm
+            if any(LOCAL_MUST.match(sentence[h.end():]) for h in hits):
+                w, f = FIRM, True
+            elif TAG_LINE.match(sentence) and rated.get(name, 3) < 0:
+                w = MAIN        # a skill he cannot do in the board's tags: a main ask, not a plus
             a = asked.setdefault(name, Asked())
             a.lines += 1
-            a.weight = max(a.weight, weight)
-            a.firm = a.firm or firm
+            a.weight = max(a.weight, w)
+            a.firm = a.firm or f
     for name, g in gs.items():
         if g.pattern.search(title or ""):
             a = asked.setdefault(name, Asked())
@@ -293,6 +300,11 @@ def leadership_fit(text: str) -> tuple[float, str]:
     own = _distinct(OWNERSHIP, t)
     fit = min(1.0, 0.3 + 0.175 * len(people) + 0.05 * min(len(own), 4))
     return fit, f"{len(people)} people-leadership signs"
+
+
+def people_signs(text: str) -> int:
+    """How many different people-leadership signs the ad has (manage a team, hiring, mentoring...)."""
+    return len(_distinct(PEOPLE, plain_text(text)))
 
 
 def hands_on_minus(text: str) -> tuple[str, int] | None:

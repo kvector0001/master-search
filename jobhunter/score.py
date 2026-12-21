@@ -26,7 +26,11 @@ SKILLS_FOR_FULL_MARKS = 6
 # Scoring 2. Weights in the order Vector ranked them for both candidates, 17 Dec 2026.
 WEIGHTS = {"role": 35, "preference": 30, "cv": 20, "experience": 15}
 # Scoring 3 (18 Dec 2026): what he can do leads, the title counts little.
-WEIGHTS3 = {"skills": 40, "leadership": 20, "experience": 15, "domain": 10, "preference": 10, "title": 5}
+# 21 Dec 2026 (user): skills 60 (fit 48 + depth 12), leadership and level 15, domain 15, place 10.
+# Years, title, individual-contributor work and step-down titles are filters, not points.
+WEIGHTS3 = {"skills": 48, "depth": 12, "leadership": 15, "domain": 15, "preference": 10}
+DEPTH_FULL = 5      # core skills (rated 4-5) asked as main asks for the full depth points
+SENIOR_IC_TITLE = re.compile(r"principal|architect|\bstaff\b|distinguished|fellow", re.I)
 OTHER_TITLE = 0.7          # role fit of a wanted title that is not in match.top_titles
 PLACE_POINTS = 10          # the place's share of preference fit, in good_to_have points
 PLACE_GRADE = {"remote": 1.0, "check location": 0.5}   # "<city> near home" 1.0, "<city>" 0.8
@@ -452,19 +456,33 @@ def _check_v3(job: Job, prefs: Preferences, v: Verdict, years, text: str, cvs: d
     v.top_title = role_fit(job, prefs)[0] == 1.0
     lead, lead_says = skills.leadership_fit(ad) if full else (0.5, "ad not read")
     level, v.level = skills.level_fit(job.title)
-    years_fit, years_says = experience_fit(years, prefs)
+    # Filters (21 Dec 2026): a lead-level title, an individual-contributor role, no people leadership.
+    if v.level == "step down":
+        v.dropped = "a step down (lead-level title)"
+        return v
+    hands = skills.hands_on_minus(ad) if full else None
+    if hands and hands[1] <= -10:
+        v.dropped = hands[0]
+        return v
+    if full and not skills.people_signs(ad) and not SENIOR_IC_TITLE.search(job.title or ""):
+        v.dropped = "no people leadership in the ad"
+        return v
+    years_says = experience_fit(years, prefs)[1]
     share = an.share if (full and an.share is not None) else 0.5
+    gs = skills.groups()
+    core = [n for n, a in an.asked.items() if rated.get(n, 0) >= 4 and a.weight >= skills.MAIN
+            and gs[n].kind != "practice"]
+    depth = min(1.0, len(core) / DEPTH_FULL)
     domain = _domain_fit(an, prefs, rated)
     pref, pref_says = preference_fit_v3(job, prefs, text, v)
-    title_fit = 1.0 if v.top_title else 0.6
     parts = [
         (f"skills: meets {share:.0%} of what the ad asks" + (f" ({', '.join(an.matches[:5])})" if an.matches else ""),
          WEIGHTS3["skills"] * share),
-        (f"leadership: {lead_says}", WEIGHTS3["leadership"] * lead),
-        (f"experience: {years_says}; level: {v.level}", WEIGHTS3["experience"] * (0.6 * years_fit + 0.4 * level)),
+        (f"depth: {len(core)} of his core skills asked", WEIGHTS3["depth"] * depth),
+        (f"leadership and level: {lead_says}, {v.level} (experience: {years_says})",
+         WEIGHTS3["leadership"] * (0.5 * lead + 0.5 * level)),
         (f"domain: {domain[1]}", WEIGHTS3["domain"] * domain[0]),
         (f"preference: {pref_says}", WEIGHTS3["preference"] * pref),
-        (f"title: {'top title' if v.top_title else 'wanted title'}", WEIGHTS3["title"] * title_fit),
     ]
     parts = [(label, round(points)) for label, points in parts]
     for rule in prefs.good_to_have:        # employer tier: a flat bonus (Gulf HQ +10, 18 Dec 2026)
@@ -474,9 +492,9 @@ def _check_v3(job: Job, prefs: Preferences, v: Verdict, years, text: str, cvs: d
     for label, points in an.minus:
         parts.append((f"penalty: {label}", points))
         v.penalties.append(label)
-    if full and (h := skills.hands_on_minus(ad)):
-        parts.append((f"penalty: {h[0]}", h[1]))
-        v.penalties.append(h[0])
+    if hands:                           # 30-60% hands-on; more than that is dropped above
+        parts.append((f"penalty: {hands[0]}", hands[1]))
+        v.penalties.append(hands[0])
     url_words = " ".join(re.findall(r"[A-Za-z]+", job.url.rsplit("/", 2)[-2] + " " + job.url.rsplit("/", 1)[-1]))
     for pen in prefs.match.penalties:
         if keywords_in(job.title, pen.title_has) or keywords_in(ad or url_words, pen.text_has):

@@ -81,3 +81,25 @@ def test_job_missing_from_two_later_reads_might_be_closed(tmp_path):
             head + "".join(f"{day},70,Job {j},Co {j},https://x/{j},himalayas\n" for j in jobs), encoding="utf-8")
     gone = {r["url"]: r["gone"] for r in report.load_rows(tmp_path)}
     assert gone == {"https://x/a": "2026-12-10", "https://x/b": ""}
+
+
+def test_mandatory_or_primary_next_to_a_skill_is_a_must_even_in_a_run_on_ad():
+    # One long run-on line (as Naukri sends it): the cue right after the skill still counts.
+    ad = BUILD + " Core technologies " + "and more " * 30 + "Node.js (primary), React exposure preferred and more " * 2
+    an = skills.analyse("Head of Engineering", ad, RATED)
+    assert an.asked["node.js"].firm and an.cap == 59
+
+
+def test_cannot_do_skill_in_board_tags_costs_points():
+    an = skills.analyse("Engineering Manager", BUILD + "\nSkills: C++, Java", RATED)
+    assert any(p == -10 for _, p in an.minus)
+
+
+def test_plus_meaning_also_is_not_a_nice_to_have():
+    an = skills.analyse("Engineering Manager", BUILD + "\nYou will run Java services plus Ruby workers for billing.", RATED)
+    assert any(p == -10 for _, p in an.minus)
+
+
+def test_people_signs_count():
+    assert skills.people_signs("You own hiring, mentoring engineers and performance reviews.") >= 3
+    assert skills.people_signs("Write Java services and review designs.") == 0
