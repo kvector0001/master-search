@@ -26,6 +26,12 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .stat{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg);cursor:pointer;text-align:left}
 .stat:hover{border-color:var(--acc)}.stat b{display:block;font-size:22px;line-height:1.2}.stat span{color:var(--mute);font-size:12.5px}
 .stat.on{border-color:var(--acc);background:var(--accbg)}
+.prog{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 14px}
+.prog summary{cursor:pointer;font-weight:600;font-size:14px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0 6px}
+.pcell{border-left:3px solid var(--line);padding:2px 10px}.pcell b{display:block;font-size:20px}.pcell .k{font-size:12.5px;color:var(--mute)}
+.pcell .d{font-size:12.5px;margin-top:2px}.pcell.good{border-color:var(--good,#2e7d32)}.pcell.warn{border-color:#e0a100}.pcell.acc{border-color:var(--acc)}
+.psite{font-size:12.5px;color:var(--mute);margin:4px 0 2px}.psite b{color:var(--fg,inherit)}
 .infobar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.infobar .btn{font-size:13px}.infobar .btn.bad{color:var(--bad);border-color:var(--bad)}
 .more{padding:10px 0 40px}.moreh{font-size:16px;margin:24px 0 4px}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -110,6 +116,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <div class="toprow"><h1 id="h"></h1><button class="btn theme" id="theme" title="Switch light / dark"></button></div>
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
+  <details class="prog" id="prog" open><summary id="progh">Progress</summary><div id="progbody"></div></details>
   <div id="signbar"></div>
   <div class="infobar" id="infobar"></div>
 </div></section>
@@ -280,7 +287,38 @@ function counts() {
   }
   return c;
 }
+// ----- Progress: found -> matched -> applied (by the bot or by you) -> the rest -----
+function progress() {
+  const body = $('progbody'); if (!body) return; body.replaceChildren();
+  const ago = d => { const t = new Date((D.latest || '') + 'T00:00:00'); t.setDate(t.getDate() - d); return t.toISOString().slice(0, 10); };
+  const week = ago(7), L = D.rows.filter(r => !r.dropped), sc = r => +r.score || 0;
+  const botDone = L.filter(r => r.tool_status === 'Applied'), botAuto = botDone.filter(r => r.auto_pick === 'on');
+  const you = L.filter(r => st(r) === 'Applied' && r.tool_status !== 'Applied');
+  const needs = L.filter(r => r.tool_status && r.tool_status !== 'Applied'), sched = L.filter(botScheduled);
+  const skip = L.filter(r => st(r) === 'Skip');
+  const rest = L.filter(r => !st(r) && !r.tool_status && !botScheduled(r));
+  const fresh = rest.filter(r => !r.gone), closed = rest.length - fresh.length;
+  const applied = botDone.length + you.length;
+  const cell = (cls, n, k, d) => { const c = el('div', 'pcell ' + cls); c.append(el('b', '', n), el('div', 'k', k)); if (d) c.append(el('div', 'd', d)); return c; };
+  const g = el('div', 'pgrid');
+  g.append(
+    cell('', D.rows.length, 'Found', `${D.rows.filter(r => r.date_found >= week).length} new this week · all days, right place`),
+    cell('acc', L.length, 'Matched (listed, 50+)', `${L.filter(r => sc(r) >= 80).length} at 80+ · ${L.filter(r => sc(r) >= 70).length} at 70+ · ${L.filter(r => sc(r) >= 60).length} at 60+`),
+    cell('good', applied, 'Applied', `🤖 bot ${botDone.length} (${botAuto.length} auto-picked, ${botDone.length - botAuto.length} scheduled by you) · ✋ you ${you.length}`),
+    cell('warn', sched.length + needs.length, 'Waiting', `${sched.length} scheduled for the bot · ${needs.length} need your answers`),
+    cell('', rest.length + skip.length, 'The rest', `${fresh.length} not looked at yet · ${skip.length} skipped · ${closed} might be closed`));
+  body.append(g);
+  const by = {};
+  for (const r of L) { const s = (by[r.source] ||= {n: 0, a: 0}); s.n++; if (st(r) === 'Applied' || r.tool_status === 'Applied') s.a++; }
+  const line = el('div', 'psite'); line.append('By site (matched / applied): ');
+  Object.entries(by).sort((a, b) => b[1].n - a[1].n).forEach(([k, v], i) => {
+    if (i) line.append(' · '); line.append(el('b', '', nice(k)), ` ${v.n} / ${v.a}`); });
+  body.append(line);
+  body.append(el('div', 'psite', 'Applied by you and Skipped are saved in this browser: marks made on the phone and on the laptop are counted separately. The bot\'s numbers are the same everywhere.'));
+  $('progh').textContent = `Progress: ${D.rows.length} found → ${L.length} matched → ${applied} applied` + (sched.length + needs.length ? ` · ${sched.length + needs.length} waiting` : '');
+}
 function stats() {
+  progress();
   const c = counts(), box = $('stats'); box.replaceChildren();
   for (const [k, label, hint] of VIEWS) {
     const b = el('button', 'stat' + (k === view ? ' on' : ''));
