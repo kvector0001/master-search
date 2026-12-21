@@ -55,7 +55,7 @@ scoring_version: 3   # 18 Dec 2026: skills first (score.py); candidates without 
 
 dealbreakers_for_all:
   - name: recruiting role
-    title_has: [talent acquisition, TA manager, recruiter]
+    title_has: [talent acquisition, TA manager, recruiter, recruitment, recruiting]   # recruitment, recruiting: 21 Dec 2026
 
 naukri:                           # searched in each candidate's own logged-in Edge profile
   pages_per_search: 2             # per job title and place (20 jobs a page)

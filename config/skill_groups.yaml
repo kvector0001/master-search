@@ -10,13 +10,16 @@
 #                 is in the title or the ad is mostly about it; -10 when it is a must-have.
 #        domain - the business the job is in (payments). Counts for the domain part of the score.
 #        industry - a wider field (banking). Counts less for the domain part.
+#        practice - a leadership practice nearly every job names (agile, stakeholders). Counts in the
+#                 skills share, not towards the 3 of his skills an ad must name.
 #        skill  - anything else.
 
 payments:
   kind: domain
   words: [payments, payment processing, payment systems, payment platforms, payment gateway, "=ACH",
           wire transfers, wires, real-time payments, instant payments, "=SEPA", ISO 20022, "=SWIFT",
-          "=UPI", "=NEFT", "=RTGS", card payments, cross-border payments, clearing, settlement, settlements]
+          "=UPI", "=NEFT", "=RTGS", card payments, cross-border payments, clearing, settlement, settlements,
+          trade settlement, transaction inquiries, payment messaging]
 transaction banking:
   kind: domain
   words: [transaction banking, transaction services, cash management, liquidity management,
@@ -29,7 +32,8 @@ regulated banking:
 solution architecture:
   words: [solution architecture, solutions architecture, technical architecture, software architecture,
           application architecture, platform architecture, enterprise architecture, system design,
-          architecting, architectural, target architecture, design patterns, architect]
+          architecting, architectural, target architecture, design patterns, architect, architecture reviews,
+          architecture review board, architecture governance, design reviews, design principles]
 private cloud and kubernetes:
   words: [kubernetes, "=K8s", docker, containers, containerization, containerisation, openshift,
           private cloud, on-premise, on-premises, on-prem, helm]
@@ -37,16 +41,18 @@ cloud migration and modernization:
   words: [cloud migration, migration to cloud, migrating to the cloud, cloud modernization,
           cloud modernisation, cloud transformation, modernization, modernisation, legacy modernization,
           data centre exit, data center exit, replatforming, re-platforming, cloud native, cloud-native,
-          monolith to microservices]
+          monolith to microservices, technical debt, tech debt]
 java and spring boot:
   words: [Java, Core Java, Spring Boot, Spring, Spring WebFlux, Spring Cloud, "=J2EE", Java EE, Hibernate, "=JVM"]
 microservices:
   words: [microservices, micro-services, micro services, distributed systems, event-driven, reactive,
-          REST APIs, RESTful, API development, service-oriented, high-scale, scalable systems]
+          REST APIs, RESTful, API development, service-oriented, high-scale, scalable systems, API design,
+          API-first, REST]
 regulatory delivery:
-  words: [regulatory, regulations, regulatory reporting, regulatory compliance, compliance, audit, risk controls]
+  words: [regulatory, regulations, regulatory reporting, regulatory compliance, compliance, audit, risk controls,
+          audit readiness, auditability]
 oracle:
-  words: [Oracle, "=PL/SQL", Oracle 19c]
+  words: [Oracle, "=PL/SQL", Oracle 19c, SQL Server, "=SQL", "=RDBMS", relational databases, relational database]
 accessibility:
   words: [accessibility, "=WCAG", a11y]
 
@@ -56,17 +62,52 @@ cassandra and elasticsearch:
   words: [Cassandra, Elasticsearch, Elastic Search, NoSQL]
 ci/cd:
   words: ["=CI/CD", "=CICD", continuous integration, continuous delivery, continuous deployment, Jenkins,
-          "=Git", GitHub Actions, GitLab, blue-green, release management, build pipelines]
+          "=Git", GitHub Actions, GitLab, blue-green, release management, build pipelines, Bitbucket, DevOps,
+          feature toggles, feature flags]
 agentic ai:
   words: [agentic, agentic AI, AI agents, GenAI, Gen AI, generative AI, "=LLM", "=LLMs", large language models,
           AI-assisted, AI-driven development, AI-enabled, AI-first, AI adoption, Copilot, Claude, "=MCP",
-          prompt engineering, spec-driven]
+          prompt engineering, spec-driven, knowledge graphs, context engineering, AI-enabled SDLC]
 production support:
   words: [production support, incident management, on-call, problem management, root cause analysis,
           production stability, service reliability]
 vendor management:
   words: [vendor management, vendors, third-party vendors, outsourcing partners, offshore teams,
           managed services providers, external partners]
+
+# 21 Dec 2026: skills from PR's CV Skills table that had no group.
+people leadership:
+  kind: practice
+  words: [people management, people leadership, engineering management, team building, building teams,
+          hiring, recruiting engineers, performance management, performance reviews, career development,
+          career growth, mentoring, mentor, coaching, coach, succession planning, talent development]
+global delivery:
+  kind: practice
+  words: [global teams, global delivery, distributed teams, geographically distributed, across time zones,
+          multiple time zones, follow-the-sun, multi-site, offshore delivery, onsite-offshore]
+stakeholder management:
+  kind: practice
+  words: [stakeholder management, stakeholders, executive communication, senior stakeholders,
+          cross-functional, partner management, business partners, non-technical stakeholders]
+agile delivery:
+  kind: practice
+  words: [agile, Scrum, Kanban, "=SAFe", scaled agile, sprint planning, sprints, agile delivery]
+delivery management:
+  kind: practice
+  words: [roadmap, roadmaps, quarterly planning, delivery planning, release planning, estimation,
+          effort estimation, capacity planning, resource planning, "=KPIs", "=KPI", delivery metrics,
+          engineering metrics, risk management, dependency management, delivery management]
+code quality and testing:
+  words: [code reviews, code review, coding standards, code quality, unit testing, unit tests,
+          integration testing, integration tests, automated testing, automated tests, "=JUnit", Mockito,
+          SonarQube, static analysis, "=TDD", test-driven development, clean code]
+reliability and observability:
+  words: [observability, monitoring, "=SLOs", "=SLO", "=SLAs", "=SLA", error budgets, high availability,
+          resilience, resiliency, disaster recovery, reliability, non-functional requirements, "=NFRs",
+          performance tuning]
+kafka and messaging:
+  words: [Kafka, Apache Kafka, "=MQ", IBM MQ, message queues, message queue, messaging systems, "=JMS",
+          event streaming]
 
 public cloud:
   words: ["=AWS", Amazon Web Services, Azure, "=GCP", Google Cloud, public cloud, "=EKS", "=AKS", "=GKE",
@@ -83,7 +124,7 @@ managing managers:
 data engineering:
   kind: duty
   words: [data engineering, data engineer, data pipelines, data pipeline, "=ETL", "=ELT", big data,
-          Spark, Apache Spark, Hadoop, Databricks, Snowflake, data lake, data lakes, data warehouse,
+          Spark, Apache Spark, Hadoop, data lake, data lakes, data warehouse,
           data warehousing, lakehouse]
 security engineering:
   kind: duty
@@ -126,7 +167,7 @@ mobile:
           mobile development, React Native, Flutter, Kotlin, "=Swift", Appcelerator, Xamarin]
 embedded:
   kind: stack
-  words: [embedded, firmware, "=RTOS", microcontroller, microcontrollers, embedded C, device drivers, "=BSP"]
+  words: [embedded systems, embedded software, embedded engineer, embedded engineering, embedded Linux, firmware, "=RTOS", microcontroller, microcontrollers, embedded C, device drivers, "=BSP"]
 chip design:
   kind: stack
   words: [chip design, "=VLSI", "=RTL", "=EDA", "=ASIC", "=FPGA", silicon, analog design, semiconductor,
@@ -143,6 +184,9 @@ ml and data science:
           train models, feature engineering, "=MLOps", PyTorch, TensorFlow, scikit-learn,
           statistical modeling, statistical modelling, computer vision, recommendation systems,
           ML engineering, ML models, ML engineer, ML platform]
+snowflake and databricks:
+  kind: stack
+  words: [Snowflake, Databricks]
 sap:
   kind: stack
   words: ["=SAP", "=ABAP", S/4HANA, "=S4HANA"]

@@ -22,7 +22,9 @@ from .cvmatch import plain_text
 
 GROUPS_FILE = Path(__file__).resolve().parent.parent / "config" / "skill_groups.yaml"
 FIRM, MAIN, NICE = 3, 2, 1
-FIT = {5: 1.0, 4: 0.9, 3: 0.7, 2: 0.4, 1: 0.2}   # rating -> how well he meets an ask for it
+# rating -> how well he meets an ask for it. 21 Dec 2026: a skill he has (3+) meets it in full, so
+# an ad whose every ask he has scores the whole skills part; 2 and 1 still count as weak.
+FIT = {5: 1.0, 4: 1.0, 3: 1.0, 2: 0.4, 1: 0.2}
 MIN_FULL_AD = 600          # characters of ad text below which text-based drops are not made
 
 MUST_CUE = re.compile(
@@ -96,7 +98,7 @@ class Asked:
 class Analysis:
     asked: dict[str, Asked] = field(default_factory=dict)     # group -> how the ad asks for it
     share: float | None = None     # 0-1: how well the person meets what the ad asks
-    relevant: int = 0              # distinct groups rated 3+ that the ad names
+    relevant: int = 0              # distinct groups rated 3+ that the ad names (not "practice" ones)
     matches: list[str] = field(default_factory=list)   # his strong skills the ad asks for
     gaps: list[str] = field(default_factory=list)      # asked firmly, rated 1 or 2
     cap: int | None = None         # most the score may be
@@ -204,7 +206,9 @@ def analyse(title: str, text: str, rated: dict[str, int]) -> Analysis:
         total += a.weight
         got += a.weight * FIT[r]
         if r >= 3:
-            an.relevant += 1
+            # Leadership practices (agile, stakeholders...) fit almost any job: they count in the
+            # skills share but not towards the 3 of his skills an ad must name (21 Dec 2026).
+            an.relevant += gs[name].kind != "practice"
             if a.weight >= MAIN:
                 an.matches.append(label)
         elif a.firm:
