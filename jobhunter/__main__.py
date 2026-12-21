@@ -10,7 +10,7 @@ from datetime import date
 
 import httpx
 
-from . import checks, company_site, cvmatch, employers, extract, report, rules, score, sheet, signin, sources
+from . import checks, company_site, copies, cvmatch, employers, extract, report, rules, score, sheet, signin, sources
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -157,6 +157,7 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
                      if not score.quick_check(j, c.prefs).dropped}
     _add_ad_texts(settings, web, list(worth_opening.values()))
     _company_postings(settings, web, list(worth_opening.values()))
+    _copies(settings, web, candidates, list(worth_opening.values()))
     careers = company_site.known_careers(ROOT)
     for c in candidates:
         try:
@@ -354,6 +355,43 @@ def _company_postings(settings: Settings, web: Web, jobs: list[ats.Job]) -> None
     sources.note("employer links", sources.OK, f"{n} of {len(board)} board jobs linked to the employer's own site")
 
 
+def _saved_pool(settings: Settings, candidates: list[Candidate], cache: dict) -> list[tuple]:
+    """(company, title, link, ad text) for every saved job from a source other than Glassdoor/Indeed."""
+    pool = []
+    for c in candidates:
+        folder = settings.output(c.id)
+        for p in folder.glob("*.csv"):
+            if not report.FILE.match(p.name):
+                continue
+            with p.open(encoding="utf-8-sig", newline="") as f:
+                pool += [(r["company"], r["title"], r["url"], cache.get(r["url"], ""))
+                         for r in csv.DictReader(f) if r.get("url") and r.get("source") not in copies.BLOCKED]
+    return pool
+
+
+def _copies(settings: Settings, web: Web | None, candidates: list[Candidate], jobs: list[ats.Job]) -> None:
+    """Glassdoor/Indeed jobs (no readable ad): the same job from another source or DATA/second_links.csv."""
+    blocked = [j for j in jobs if j.source in copies.BLOCKED]
+    if not blocked:
+        return
+    db = _ad_cache(settings)
+    try:
+        if web is not None:
+            copies.resolve(web, db, ROOT, errors=(Blocked, httpx.HTTPError, ats.Unsupported, KeyError,
+                                                   IndexError, TypeError, ValueError))
+        cache = dict(db.execute("SELECT url, text FROM ad"))
+    finally:
+        db.close()
+    for j in blocked:
+        if len(j.description or "") < 600 and len(cache.get(j.url, "")) >= 600:
+            j.description = cache[j.url]
+    pool = _saved_pool(settings, candidates, cache) + [
+        (j.company, j.title, j.url, j.description) for j in jobs if j.source not in copies.BLOCKED]
+    n = copies.attach(blocked, pool, ROOT)
+    print(f"  Glassdoor/Indeed jobs: {n} of {len(blocked)} found somewhere readable", flush=True)
+    sources.note("second links", sources.OK, f"{n} of {len(blocked)} Glassdoor/Indeed jobs found on another site")
+
+
 def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
     """Save every full ad read this run (18 Dec 2026), so a later re-check scores the whole ad."""
     db = _ad_cache(settings)
@@ -438,7 +476,7 @@ def _fill_countries(candidates: list[Candidate], jobs: list[ats.Job]) -> None:
 
 CSV_EXTRA = ["apply_how", "rating", "rating_count", "rating_url", "auto_pick", "cv_match", "cv_has",
              "cv_missing", "experience", "pay", "pay_lpa", "perks", "skills", "matches", "gaps", "level", "distance",
-             "highlight", "apply_url", "ad_excerpt"]
+             "highlight", "apply_url", "also_url", "also_where", "ad_excerpt"]
 
 
 def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
@@ -457,6 +495,7 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
     cvmatch.set_corpus(texts)
     cvs = cvmatch.candidate_cvs(c.folder, c.prefs) if version >= 2 else None
     rescored = newly = 0
+    pool = _saved_pool(settings, [c], cache)
     for day in days:
         jf, df = folder / f"jobs_{day}.csv", folder / f"dropped_{day}.csv"
         rows = []
@@ -473,6 +512,9 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
                         description=cache.get(r["url"]) or r.get("ad_excerpt", "").removesuffix(" …"),
                         posted_at=None, apply_url=r.get("apply_url", ""))
             j.apply_how, j.rating, j.rating_url = r.get("apply_how", ""), r.get("rating", ""), r.get("rating_url", "")
+            j.also_url, j.also_where = r.get("also_url", ""), r.get("also_where", "")
+            if j.source in copies.BLOCKED:
+                copies.attach([j], pool, ROOT)
             if m := re.match(r"(\d+)(?:-(\d+))?", r.get("experience", "")):
                 j.experience = f"{m[1]}{'-' + m[2] if m[2] else '+'} years experience"
             v = score.full_check(j, c.prefs, cvs, version)
@@ -518,6 +560,7 @@ def _row(settings: Settings, c: Candidate, j: ats.Job, v, found_on: str) -> dict
             # 18 Dec 2026: a Gulf-HQ employer's remote job is shown green on the page.
             "highlight": "gulf remote" if v.employer_tier in tier_place and v.location_bucket == "remote" else "",
             "apply_url": j.apply_url or company_site.from_ad(j.description)[0],
+            "also_url": j.also_url, "also_where": j.also_where,
             "ad_excerpt": _excerpt(j.description)}
 
 
@@ -723,6 +766,9 @@ def main() -> int:
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
     p = sub.add_parser("recheck", help="apply today's rules to the jobs already saved (no new search)")
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
+    p = sub.add_parser("copies", help="Glassdoor/Indeed jobs: read the copies named in DATA/second_links.csv, "
+                                      "then score again")
+    p.add_argument("candidate", nargs="?", help="default: all active candidates")
     p = sub.add_parser("distances", help="work out road km from home to each known place (OpenStreetMap, once)")
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
     p = sub.add_parser("publish", help="update the PIN-locked phone site (GitHub Pages) for all active candidates")
@@ -775,6 +821,18 @@ def main() -> int:
                         apply_jobs.run(settings, c, dry_run=args.dry_run, only=args.site)
                     report.write(settings, c)
             elif args.command == "recheck":
+                for c in chosen:
+                    n, d = recheck_saved(settings, c)
+                    print(f"{c.id}: {n} saved jobs scored again, {d} newly dropped; page: {report.write(settings, c)}")
+            elif args.command == "copies":
+                db = _ad_cache(settings)
+                try:
+                    n = copies.resolve(Web(settings.rate_limits.page_delay_seconds), db, ROOT,
+                                       errors=(Blocked, httpx.HTTPError, ats.Unsupported, KeyError,
+                                               IndexError, TypeError, ValueError))
+                finally:
+                    db.close()
+                print(f"{n} ads read from the copies in DATA/{copies.FILE}")
                 for c in chosen:
                     n, d = recheck_saved(settings, c)
                     print(f"{c.id}: {n} saved jobs scored again, {d} newly dropped; page: {report.write(settings, c)}")

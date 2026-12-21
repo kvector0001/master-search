@@ -42,6 +42,8 @@ class Job:
     rating_url: str = ""
     apply_url: str = ""     # board jobs: the same job on the employer's own site (company_site.py)
     company_site: str = ""  # board jobs: the employer's website, as the ad names it
+    also_url: str = ""      # Glassdoor/Indeed jobs: the same job somewhere readable (copies.py)
+    also_where: str = ""
 
 
 @dataclass

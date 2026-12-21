@@ -640,14 +640,18 @@ function card(r) {
     bm.className = 'btn bm' + (x.saved ? ' on' : ''); bm.textContent = x.saved ? '★ Bookmarked' : '☆ Bookmark';
     stats(); if (view === 'saved' && !x.saved) render(); };
   acts.append(bm, o);
-  // Boards that charge to apply (We Work Remotely): the same job on the employer's own site.
-  if (r.apply_url && /^https?:\/\//i.test(r.apply_url)) {
+  // Glassdoor/Indeed block bots: the same job found somewhere readable (copies.py).
+  if (r.also_url && /^https?:\/\//i.test(r.also_url)) {
+    const al = el('a', 'btn primary', 'Also on ' + (r.also_where || 'another site') + ' ↗'); al.href = safe(r.also_url);
+    al.target = '_blank'; al.rel = 'noopener noreferrer'; al.onclick = a.onclick;
+    al.title = 'The same job on another site; the score uses that ad'; o.className = 'btn'; acts.append(al);
+  } else if (r.apply_url && /^https?:\/\//i.test(r.apply_url)) {
     const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
     cs.target = '_blank'; cs.rel = 'noopener noreferrer'; cs.onclick = a.onclick;
     o.className = 'btn'; acts.append(cs);
   } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads', 'linkedin', 'instahyre', 'indeed', 'glassdoor'].includes(r.source)) {
     const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:remoteok.com -site:jobicy.com -site:workingnomads.com -site:linkedin.com -site:indeed.com -site:glassdoor.co.in -site:glassdoor.com`;
-    const fs = el('a', 'btn', 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+    const fs = el('a', 'btn', ['indeed', 'glassdoor'].includes(r.source) ? '🔎 Find elsewhere ↗' : 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
     fs.target = '_blank'; fs.rel = 'noopener noreferrer'; fs.title = 'Google search for this job on the employer\'s own careers site';
     acts.append(fs);
   }
