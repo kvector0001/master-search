@@ -183,8 +183,8 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         <select class="btn" id="sort">
           <option value="score">Best match first</option><option value="new">Newest first</option><option value="co">By company</option>
         </select>
-        <button class="btn" id="napply" title="Save the jobs you picked for auto-apply to Downloads; the 7 pm run applies to them">Save apply list (<span id="ncount">0</span>)</button>
-        <button class="btn primary" id="applynow" title="Save the apply list and start applying now (Edge asks to open Master Search)">Apply now</button>
+        <button class="btn" id="napply" title="Save the jobs scheduled for the bot to Downloads; the 7 pm run applies to them">Save list for 7 pm (<span id="ncount">0</span>)</button>
+        <button class="btn primary" id="applynow" title="Apply to every job scheduled for the bot now, without waiting for 7 pm (Edge asks to open Master Search)">🤖 Bot: apply all scheduled now (<span id="ncount2">0</span>)</button>
         <button class="btn" id="exp" title="Download all jobs with your marks and notes">Export CSV</button>
       </div>
     </div>
@@ -230,7 +230,8 @@ const PLACE = {'near home': 'Near home', 'check location': 'City, area not state
 const placeOf = r => r.location_bucket === 'check location' && /\b(remote|anywhere|worldwide|work from home)\b/i.test(r.location || '')
   && !/hybrid|office|on-?site/i.test(r.location || '') ? 'remote, check country' : r.location_bucket;
 const isRemote = r => /^remote/.test(placeOf(r) || '');
-const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['saved', 'Bookmarked', 'your quick picks'], ['new', 'New today', 'found in the latest run'],
+const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['saved', 'Bookmarked', 'your quick picks'],
+               ['bot', 'Bot applies', 'scheduled, and what the bot did'], ['new', 'New today', 'found in the latest run'],
                ['Applied', 'Applied', 'marked applied'], ['history', 'History', 'applied, or might be closed'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
 const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
@@ -256,9 +257,10 @@ $('lede').textContent = D.rows.length
 })();
 
 function counts() {
-  const c = {todo: 0, saved: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
+  const c = {todo: 0, saved: 0, bot: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
   for (const r of D.rows) {
     if ((marks[r.url] || {}).saved) c.saved++;
+    if (botTracked(r)) c.bot++;
     if (r.dropped) { c.dropped++; continue; }
     const s = st(r);
     if (s === 'Applied' || r.gone) c.history++;
@@ -464,6 +466,7 @@ function visible() {
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
     for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
     if (view === 'saved') { if (!(marks[r.url] || {}).saved) return false; }
+    else if (view === 'bot') { if (!botTracked(r)) return false; }
     else if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
     // History: everything applied to, and listed jobs no longer found (might be closed).
@@ -483,6 +486,9 @@ function visible() {
 }
 
 // The apply run (Naukri, iimjobs, Hirist) can send it: not a job that must be applied on the company site.
+// Bot tab: jobs scheduled for the bot (by you or auto-picked), and every job the bot has tried.
+function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status && ((m.naukri && !m.veto) || (r.auto_pick === 'on' && !m.veto)); }
+function botTracked(r) { return botScheduled(r) || !!r.tool_status; }
 function botCan(r) { return (D.autoapply || []).includes(r.source) && r.apply_how !== 'company site' && !r.dropped && r.tool_status !== 'Applied'; }
 // ----- cards -----
 function points(reason) {
@@ -522,7 +528,7 @@ function card(r) {
   mid.append(a);
   if (!r.dropped && r.date_found === D.latest) mid.append(el('span', 'new', 'NEW'));
   if (r.apply_how === 'one-click') { const s1 = el('span', 'sym', '⚡ 1-click'); s1.title = 'One-click apply on ' + nice(r.source); mid.append(s1); }
-  if (botCan(r)) { const sb = el('span', 'sym bot', '🤖 Bot'); sb.title = 'The 7 pm apply run can apply to this one: click "Schedule for 7 pm"'; mid.append(sb); }
+  if (botCan(r)) { const sb = el('span', 'sym bot', '🤖 Bot'); sb.title = 'The 7 pm apply run can apply to this one: click "Schedule for bot to apply"'; mid.append(sb); }
   const meta = el('div', 'meta'); const co = el('b', '', r.company);
   meta.append(srcPill(r), co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found)].join(' · '));
   mid.append(meta);
@@ -541,6 +547,10 @@ function card(r) {
   const more = el('details', 'more-info'), inner = el('div');
 
   const top = el('div', 'chips'), chips = el('div', 'chips');
+  // What the bot did, or that it is waiting to apply.
+  if (r.tool_status === 'Applied') top.append(el('span', 'chip good', '✅ Applied by bot ' + fmtDate(r.tool_on)));
+  else if (r.tool_status) top.append(el('span', 'chip warn', '⚠ Bot: ' + r.tool_status + (r.tool_on ? ' ' + fmtDate(r.tool_on) : '')));
+  else if (botScheduled(r) && !r.auto_pick) top.append(el('span', 'chip auto', '🕖 Scheduled for the bot'));
   if (r.auto_pick) top.append(el('span', 'chip auto', r.auto_pick === 'on'
       ? (m.veto ? 'Auto-pick: you said don\'t apply' : 'Auto-apply at 7 pm') : 'Would auto-apply (trial week)'));
   if (r.location_bucket) top.append(el('span', 'chip' + (placeOf(r) === 'check location' ? ' warn' : isRemote(r) ? ' good' : ''), PLACE[placeOf(r)] || nice(r.location_bucket)));
@@ -625,8 +635,8 @@ function card(r) {
   }
   if ((D.autoapply || []).includes(r.source) && !r.dropped && r.tool_status !== 'Applied' && r.auto_pick !== 'on') {
     const how = {'one-click': 'one click', 'questions': 'has recruiter questions', 'company site': 'company site, apply there'}[r.apply_how] || '';
-    const pk = el('button', 'btn' + (m.naukri ? ' on-pick' : ''), m.naukri ? '✓ Scheduled for 7 pm' : '🤖 Schedule for 7 pm');
-    pk.title = 'Applied by the 7 pm run on ' + nice(r.source) + (how ? ' (' + how + ')' : '') + '. Click again to cancel.';
+    const pk = el('button', 'btn' + (m.naukri ? ' on-pick' : ''), m.naukri ? '✓ Scheduled for bot (click to cancel)' : '🤖 Schedule for bot to apply');
+    pk.title = 'The bot applies on ' + nice(r.source) + (how ? ' (' + how + ')' : '') + ' at 7 pm, or now with "Bot: apply all scheduled now". Click again to cancel.';
     // On the laptop the apply list is saved at once, so the 7 pm run picks it up with no other click.
     pk.onclick = () => { (marks[r.url] ||= {}).naukri = !m.naukri; save(); countPicks(); render(); if (D.local) saveList(true); };
     acts.append(pk);
@@ -682,7 +692,9 @@ function companyLinks(r) {
 }
 function picked() { return D.rows.filter(r => (marks[r.url] || {}).naukri && !(marks[r.url] || {}).veto && (D.autoapply || []).includes(r.source) && r.tool_status !== 'Applied'); }
 function vetoed() { return D.rows.filter(r => r.auto_pick === 'on' && (marks[r.url] || {}).veto).map(r => r.url); }
-function countPicks() { $('ncount').textContent = picked().length + (vetoed().length ? ` + ${vetoed().length} vetoed` : ''); }
+function countPicks() { $('ncount').textContent = picked().length + (vetoed().length ? ` + ${vetoed().length} vetoed` : '');
+  $('ncount2').textContent = new Set([...picked(), ...D.rows.filter(r => r.auto_pick === 'on' && r.last_seen === D.latest && !(marks[r.url] || {}).veto && r.tool_status !== 'Applied')].map(r => r.url)).size;
+  if (typeof stats === 'function' && $('stats').childElementCount) stats(); }
 $('napply').style.display = (D.autoapply || []).length ? '' : 'none';
 countPicks();
 function saveList(quiet) {
@@ -690,18 +702,18 @@ function saveList(quiet) {
   const skip = vetoed();
   const autos = D.rows.filter(r => r.auto_pick === 'on' && !skip.includes(r.url) && r.tool_status !== 'Applied').length;
   // Quiet saves (a card's Schedule button) also save an empty list, so a cancelled job is not applied to.
-  if (!quiet && !jobs.length && !skip.length && !autos) { alert('Pick some jobs first ("Schedule for 7 pm" on Naukri, iimjobs or Hirist cards).'); return false; }
+  if (!quiet && !jobs.length && !skip.length && !autos) { alert('Pick some jobs first ("Schedule for bot to apply" on Naukri, iimjobs or Hirist cards).'); return false; }
   const blob = new Blob([JSON.stringify({candidate: D.candidate, key: D.key || '', saved: new Date().toISOString(), jobs, skip}, null, 1)], {type: 'application/json'});
   const a = el('a'); a.href = URL.createObjectURL(blob);
   a.download = `apply_list_${D.candidate}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`; a.click();
-  if (!quiet) alert(`Saved ${jobs.length} job(s) to Downloads. Click Apply now, or the 7 pm run applies to them (at most ${D.cap || 15} a day per site).`);
+  if (!quiet) alert(`Saved ${jobs.length} job(s) to Downloads. Click "Bot: apply all scheduled now", or the 7 pm run applies to them (at most ${D.cap || 15} a day per site).`);
   return true;
 }
 $('napply').onclick = () => saveList(false);
 $('applynow').style.display = (D.autoapply || []).length ? '' : 'none';
 $('applynow').onclick = () => {
   const n = new Set([...picked(), ...D.rows.filter(r => r.auto_pick === 'on' && r.last_seen === D.latest && !(marks[r.url] || {}).veto && r.tool_status !== 'Applied')].map(r => r.url)).size;
-  if (!n) { alert('Nothing to apply to yet: click "Schedule for 7 pm" on some jobs first.'); return; }
+  if (!n) { alert('Nothing to apply to yet: click "Schedule for bot to apply" on some jobs first.'); return; }
   if (!confirm(`Apply now to ${n} job(s) for ${D.name}?\n\nEdge will ask to open Master Search: click Open. A window shows progress; ` +
                `at most ${D.cap || 15} a day per site, 1-3 minutes apart. Refresh this page when it finishes.`)) return;
   if (!saveList(true)) return;
