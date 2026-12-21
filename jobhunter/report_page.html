@@ -26,6 +26,8 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .stat{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg);cursor:pointer;text-align:left}
 .stat:hover{border-color:var(--acc)}.stat b{display:block;font-size:22px;line-height:1.2}.stat span{color:var(--mute);font-size:12.5px}
 .stat.on{border-color:var(--acc);background:var(--accbg)}
+.infobar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.infobar .btn{font-size:13px}.infobar .btn.bad{color:var(--bad);border-color:var(--bad)}
+.more{padding:10px 0 40px}.moreh{font-size:16px;margin:24px 0 4px}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
 #srclist,#emplist{padding:0 16px 12px}#emplist>p{margin:0 0 6px}.src{display:grid;grid-template-columns:18px 150px 120px 1fr;gap:4px 10px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px}
@@ -109,61 +111,20 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
   <div id="signbar"></div>
-  <details class="box" id="empbox" hidden><summary id="emphead">Employers to watch</summary><div id="emplist"></div></details>
-  <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
-  <div class="nudge" id="nudge" hidden></div>
-
-  <details class="box" id="howbox">
-    <summary>How to use this page</summary>
-    <div class="boxbody">
-      <div><h3>Daily routine (10 minutes)</h3>
-        <ol class="steps">
-          <li>Start with <b>To review</b>: best matches are at the top.</li>
-          <li>Read the short description and <b>Why … points</b>. Click <b>Open job</b> to see the full ad.</li>
-          <li>Click <b>Mark applied</b> once you apply, or <b>Skip</b> if it is not for you. It moves out of the list.</li>
-          <li>Use the notes box for referrals, follow-up dates or questions.</li>
-        </ol></div>
-      <div><h3>What the score means</h3>
-        <ul>
-          <li>Cards with a <b>Skills fit</b> line are scored skills first: skills 40, leadership and scope 20, experience and level 15, domain 10, preferences 10, title 5, plus employer bonus, minus penalties.
-              <b>Strong apply</b> 80+, <b>Apply</b> 70+, <b>Review</b> 60+, <b>Weak</b> 50+. A must-have skill he is weak in caps the score at 59.</li>
-          <li>Other cards: <b>60 and above</b> best, <b>50–59</b> possible (role fit 35, preferences 30, CV match 20, experience 15).</li>
-          <li><b>Green cards</b>: remote jobs at a Gulf-HQ employer. <b>Distance</b> is road km from home to the area in the ad, or the company's main office in the city; NA when not known (use <i>route</i>).</li>
-          <li><b>CV match</b> shows which CV fits the ad best, the skills asked that the CV has, and those it lacks.</li>
-          <li>Jobs applied to by the 7 pm apply run (Naukri, iimjobs, Hirist) move to <b>Applied</b> by themselves.</li>
-          <li><b>Auto-picks</b>: up to 5 a day that meet every rule (score, full ad read, top title, no minus points, CV match, one-click).
-              In the trial week they are only tagged <i>Would auto-apply</i>. Once switched on, click <b>Don't apply</b> and <b>Save apply list</b> to stop one.</li>
-          <li>Jobs under the minimum score, or failing a rule (wrong place, too junior, other language), are under <b>Dropped by rules</b>, in case the rules got one wrong.</li>
-        </ul></div>
-      <div><h3>Good to know</h3>
-        <ul>
-          <li>Your marks and notes are saved in this browser on this device only.</li>
-          <li><b>Export CSV</b> downloads everything, with your marks, for Excel or Google Sheets.</li>
-          <li>Press <b>/</b> to jump to search.</li>
-        </ul></div>
-    </div>
-  </details>
-
-  <details class="box">
-    <summary>What this search looks for</summary>
-    <div class="boxbody" id="criteria"></div>
-  </details>
-
-  <details class="box">
-    <summary id="cosum">Companies checked</summary>
-    <div style="padding:0 16px 14px;overflow:auto" id="cotable"></div>
-  </details>
+  <div class="infobar" id="infobar"></div>
 </div></section>
 
 <div class="wrap layout">
   <aside id="aside">
+    <button class="reset" id="reset2" style="margin:0 0 12px">Clear all filters</button>
+    <div class="fgroup"><h4>Quick picks</h4>
+      <label class="opt"><input type="checkbox" id="only1c"> <span class="sym" style="margin:0">⚡ 1-click</span>&nbsp;1-click apply only</label>
+      <label class="opt"><input type="checkbox" id="onlybot"> <span class="sym bot" style="margin:0">🤖 Bot</span>&nbsp;the tool can apply</label>
+      <select class="btn" id="skmin" style="width:100%;margin-top:6px"><option value="0">Skills match: any</option><option value="90">Skills match 90-100%</option><option value="75">Skills match 75%+</option><option value="60">Skills match 60%+</option></select>
+    </div>
     <div class="fgroup" id="g-my"><h4>My filters</h4><div id="f-my"></div></div>
     <div class="fgroup"><h4>Search</h4><input type="search" id="q" placeholder="Title, company, skill…"></div>
     <div class="fgroup"><h4>Minimum score</h4><div class="range"><input type="range" id="min" min="0" max="100" step="5" value="0"><b id="minv">0</b></div></div>
-    <div class="fgroup"><h4>Quick picks</h4>
-      <select class="btn" id="skmin" style="width:100%;margin-bottom:6px"><option value="0">Skills match: any</option><option value="90">Skills match 90-100%</option><option value="75">Skills match 75%+</option><option value="60">Skills match 60%+</option></select>
-      <label class="opt"><input type="checkbox" id="only1c"> <span class="sym" style="margin:0">⚡ 1-click</span>&nbsp;1-click apply only</label>
-      <label class="opt"><input type="checkbox" id="onlybot"> <span class="sym bot" style="margin:0">🤖 Bot</span>&nbsp;the tool can apply</label></div>
     <div class="fgroup"><h4>Show</h4><select class="btn" id="when" style="width:100%;margin-bottom:6px"><option value="">Found: any run</option><option value="latest">New in the latest run</option><option value="last5">New in the last 5 runs</option><option value="older">Found before the last 5 runs</option></select>
       <label class="opt"><input type="checkbox" id="onlyauto"> Auto-picks only</label>
       <label class="opt"><input type="checkbox" id="onlygulf"> Gulf-HQ remote only (green)</label></div>
@@ -191,6 +152,55 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div id="list"></div>
   </main>
 </div>
+
+<section class="more"><div class="wrap" id="morebox">
+  <h2 class="moreh">Rules, sources and help</h2>
+  <details class="box" id="empbox" hidden><summary id="emphead">Employers to watch</summary><div id="emplist"></div></details>
+  <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
+  <div class="nudge" id="nudge" hidden></div>
+
+  <details class="box" id="howbox">
+    <summary>How to use this page</summary>
+    <div class="boxbody">
+      <div><h3>Daily routine (10 minutes)</h3>
+        <ol class="steps">
+          <li>Start with <b>To review</b>: best matches are at the top.</li>
+          <li>Read the short description and <b>Why … points</b>. Click <b>Open job</b> to see the full ad.</li>
+          <li>Click <b>Mark applied</b> once you apply, or <b>Skip</b> if it is not for you. It moves out of the list.</li>
+          <li>Use the notes box for referrals, follow-up dates or questions.</li>
+        </ol></div>
+      <div><h3>What the score means</h3>
+        <ul>
+          <li>Cards with a <b>Skills fit</b> line are scored skills first: skills 60 (fit 48 + depth 12), leadership and level 15, domain 15, place 10, plus employer bonus, minus penalties. Years, title, individual-contributor and no-leadership jobs are filters.
+              <b>Strong apply</b> 80+, <b>Apply</b> 70+, <b>Review</b> 60+, <b>Weak</b> 50+. A must-have skill he is weak in caps the score at 59.</li>
+          <li>Other cards: <b>60 and above</b> best, <b>50–59</b> possible (role fit 35, preferences 30, CV match 20, experience 15).</li>
+          <li><b>Green cards</b>: remote jobs at a Gulf-HQ employer. <b>Distance</b> is road km from home to the area in the ad, or the company's main office in the city; NA when not known (use <i>route</i>).</li>
+          <li><b>CV match</b> shows which CV fits the ad best, the skills asked that the CV has, and those it lacks.</li>
+          <li>Jobs applied to by the 7 pm apply run (Naukri, iimjobs, Hirist) move to <b>Applied</b> by themselves.</li>
+          <li><b>Auto-picks</b>: up to 5 a day that meet every rule (score, full ad read, top title, no minus points, CV match, one-click).
+              In the trial week they are only tagged <i>Would auto-apply</i>. Once switched on, click <b>Don't apply</b> and <b>Save apply list</b> to stop one.</li>
+          <li>Jobs under the minimum score, or failing a rule (wrong place, too junior, other language), are under <b>Dropped by rules</b>, in case the rules got one wrong.</li>
+        </ul></div>
+      <div><h3>Good to know</h3>
+        <ul>
+          <li>Your marks and notes are saved in this browser on this device only.</li>
+          <li><b>Export CSV</b> downloads everything, with your marks, for Excel or Google Sheets.</li>
+          <li>Press <b>/</b> to jump to search.</li>
+        </ul></div>
+    </div>
+  </details>
+
+  <details class="box" id="critbox">
+    <summary>What this search looks for (rules)</summary>
+    <div class="boxbody" id="criteria"></div>
+  </details>
+
+  <details class="box" id="cobox">
+    <summary id="cosum">Companies checked</summary>
+    <div style="padding:0 16px 14px;overflow:auto" id="cotable"></div>
+  </details>
+</div></section>
+
 
 <div id="jserr" hidden style="position:fixed;top:0;left:0;right:0;z-index:99;background:#b42318;color:#fff;padding:10px 16px;font:14px/1.4 system-ui,sans-serif"></div>
 <script>window.onerror = (m, src, line) => { const d = document.getElementById('jserr'); d.hidden = false;
@@ -298,6 +308,18 @@ function stats() {
   }
 })();
 
+// ----- top bar: rules, sources and help are buttons; the boxes sit under the job list -----
+function infoBar() {
+  const bar = $('infobar'); bar.replaceChildren();
+  for (const id of ['srcbox', 'empbox', 'howbox', 'critbox', 'cobox']) {
+    const box = $(id);
+    if (!box || box.hidden) continue;
+    const label = box.querySelector('summary').textContent.split(' · ')[0].replace(/:.*?\(/, ' (');
+    const b = el('button', 'btn' + (box.dataset.bad ? ' bad' : ''), label.length > 48 ? label.slice(0, 46) + '…' : label);
+    b.onclick = () => { box.open = true; box.scrollIntoView({behavior: 'smooth', block: 'start'}); };
+    bar.append(b);
+  }
+}
 // ----- Sources: how each one did in the latest run (red = failed, amber = partly) -----
 (function srcBox() {
   const list = D.sources || [];
@@ -306,7 +328,8 @@ function stats() {
   const bad = list.filter(x => x.state === 'failed').length, part = list.filter(x => x.state === 'partial').length;
   $('srchead').textContent = 'Sources: ' + (bad ? `${bad} failed` : 'all read') + (part ? `, ${part} partly` : '')
     + ' · ' + list.map(x => x.name).join(', ');
-  if (bad) { box.open = true; $('srchead').style.color = 'var(--bad)'; }
+  if (bad) { box.open = true; box.dataset.bad = '1'; $('srchead').style.color = 'var(--bad)';
+    $('infobar').after(box); }      // a failed source is shown at the top
   for (const x of list) {
     const row = el('div', 'src' + (x.state === 'failed' ? ' failed-row' : ''));
     const when = x.at ? fmtDate(x.at.slice(0, 10)) + ' ' + x.at.slice(11) : '';
@@ -344,6 +367,7 @@ function stats() {
     const days = last ? Math.floor((Date.now() - new Date(last + 'T00:00')) / 864e5) : null;
     const due = days === null || days >= EVERY;
     box.hidden = false; box.className = 'nudge' + (due ? ' due' : ''); box.replaceChildren();
+    if (due) $('infobar').after(box); else $('morebox').append(box);   // only a due update is on top
     const txt = el('div');
     txt.append(el('b', '', due ? 'Update the Naukri profile today' : 'Naukri profile is fresh'),
                el('div', 'sub2', (days === null ? 'Last update not recorded yet. '
@@ -732,6 +756,7 @@ $('exp').onclick = () => {
   a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
 ['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf', 'skmin', 'only1c', 'onlybot'].forEach(id => $(id).addEventListener('input', render));
+$('reset2').onclick = () => $('reset').click();
 $('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; $('skmin').value = 0; $('only1c').checked = false; $('onlybot').checked = false; myOn.clear(); myBox();
   Object.values(facets).forEach(s => s.clear()); facetsAll();
   render(); };
@@ -739,5 +764,6 @@ $('ftoggle').onclick = () => $('aside').classList.toggle('show');
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('q').focus(); } });
 window.addEventListener('storage', e => { if (e.key === KEY) location.reload(); });
 render();
+infoBar();
 </script>
 </body></html>
