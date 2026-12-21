@@ -47,6 +47,48 @@ def test_instahyre_title_company_city_and_no_token():
     assert jobs[0].url == "https://www.instahyre.com/job-446205-head-of-engineering-at-acme/"
 
 
-def test_every_arriving_site_now_has_a_reader_except_naukri():
-    alerts = [_alert(s, "") for s in ("linkedin", "iimjobs", "instahyre", "hirist", "naukri")]
-    assert ea.jobs_from_alerts(alerts)[1] == {"naukri": 1}
+def test_every_arriving_site_now_has_a_reader():
+    alerts = [_alert(s, "") for s in ("linkedin", "iimjobs", "instahyre", "hirist", "naukri", "indeed", "glassdoor")]
+    assert ea.jobs_from_alerts(alerts)[1] == {}
+
+
+def _a(site, html):
+    return ea.Alert(site, "alerts@example.com", "Jobs for you", "2026-12-21", html, "")
+
+
+def test_naukri_alert_reader():
+    html = ('<a href="https://www.naukri.com/jd/job-listings-engineering-manager-acme-bengaluru-14-to-19-years-151226500366'
+            '?xp=6&amp;utm_source=joblink">Engineering Manager</a><span>Acme Payments</span><span>4.1</span><span>Bengaluru</span>')
+    j = ea.naukri(_a("naukri", html))[0]
+    assert (j.title, j.company, j.location) == ("Engineering Manager", "Acme Payments", "Bengaluru")
+    assert j.url == "https://www.naukri.com/job-listings-engineering-manager-acme-bengaluru-14-to-19-years-151226500366"
+    assert "14-19" in j.experience
+
+
+def test_indeed_reader_decodes_the_job_key_without_opening_the_link():
+    import base64, gzip, json
+    packed = base64.urlsafe_b64encode(gzip.compress(json.dumps(
+        {"u": "https://in.indeed.com/rc/clk?jk=0123456789abcdef&tk=secret"}).encode())).decode().rstrip("=")
+    html = (f'<a href="https://cts.indeed.com/v3/{packed}">Director of Engineering</a>'
+            '<p>Acme Bank · Bengaluru, Karnataka</p>')
+    j = ea.indeed(_a("indeed", html))[0]
+    assert j.url == "https://in.indeed.com/viewjob?jk=0123456789abcdef" and j.company == "Acme Bank"
+
+
+def test_glassdoor_reader_skips_the_pay_estimate():
+    html = ('<a href="https://www.glassdoor.co.in/partner/jobListing.htm?pos=101&amp;jobListingId=1010349846729&amp;utm_source=x">'
+            '<p>Acme</p><p>3.7 ★</p><p>Director of Engineering</p><p>Bengaluru</p><p>₹2L - ₹8L (Glassdoor Est.)</p>'
+            '<p>Easy Apply</p><p>11d</p></a>')
+    j = ea.glassdoor(_a("glassdoor", html))[0]
+    assert (j.title, j.company, j.location) == ("Director of Engineering", "Acme", "Bengaluru")
+    assert j.url.endswith("jobListingId=1010349846729") and "utm" not in j.url and not j.description
+
+
+def test_hirist_weekly_layout():
+    html = ('<a href="https://postoffice.hirist.com/CL0/https:%2F%2Fwww.hirist.com%2Fj%2Facme-principal-engineer-1689611'
+            '%3FjsAuth=abc/1/x">[PREMIUM]: Acme - Principal Engineer (14-25 yrs)</a>'
+            '<a href="https://postoffice.hirist.com/CL0/https:%2F%2Fwww.hirist.com%2Fj%2Fhead-product-engineering-1690582/1/x">'
+            'Head - Product Engineering (12-20 yrs)</a>')
+    a, b = ea.hirist(_a("hirist", html))
+    assert (a.company, a.title) == ("Acme", "Principal Engineer") and "jsAuth" not in a.url
+    assert b.title == "Head - Product Engineering" and b.company == "Not stated"

@@ -227,7 +227,8 @@ const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day
 const SOURCES = {naukri: ['Naukri', '#2f7bd8'], linkedin: ['LinkedIn', '#0a66c2'], iimjobs: ['iimjobs', '#e8590c'],
   hirist: ['Hirist', '#7048e8'], instahyre: ['Instahyre', '#0ca678'], weworkremotely: ['We Work Remotely', '#868e96'],
   himalayas: ['Himalayas', '#1098ad'], remoteok: ['Remote OK', '#d6336c'], jobicy: ['Jobicy', '#ae3ec9'],
-  workingnomads: ['Working Nomads', '#37b24d'], manual: ['Added by you', '#f08c00']};
+  workingnomads: ['Working Nomads', '#37b24d'], indeed: ['Indeed', '#2557a7'], glassdoor: ['Glassdoor', '#0caa41'],
+  manual: ['Added by you', '#f08c00']};
 function srcPill(r) {
   const [name, color] = SOURCES[r.source] || ['Company site', '#12b886'];
   const p = el('span', 'srcpill', name); p.style.setProperty('--c', color);
@@ -644,8 +645,8 @@ function card(r) {
     const cs = el('a', 'btn primary', 'Apply on company site ↗'); cs.href = safe(r.apply_url);
     cs.target = '_blank'; cs.rel = 'noopener noreferrer'; cs.onclick = a.onclick;
     o.className = 'btn'; acts.append(cs);
-  } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads', 'linkedin', 'instahyre'].includes(r.source)) {
-    const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:remoteok.com -site:jobicy.com -site:workingnomads.com -site:linkedin.com -site:indeed.com`;
+  } else if (['weworkremotely', 'himalayas', 'remoteok', 'jobicy', 'workingnomads', 'linkedin', 'instahyre', 'indeed', 'glassdoor'].includes(r.source)) {
+    const q = `"${r.title}" "${r.company}" (careers OR jobs OR apply) -site:weworkremotely.com -site:himalayas.app -site:remoteok.com -site:jobicy.com -site:workingnomads.com -site:linkedin.com -site:indeed.com -site:glassdoor.co.in -site:glassdoor.com`;
     const fs = el('a', 'btn', 'Find on company site ↗'); fs.href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
     fs.target = '_blank'; fs.rel = 'noopener noreferrer'; fs.title = 'Google search for this job on the employer\'s own careers site';
     acts.append(fs);

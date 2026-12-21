@@ -6,8 +6,11 @@ The app password comes from DATA/<id>/3_logins.env and is never printed or logge
 """
 from __future__ import annotations
 
+import base64
 import email
+import gzip
 import html as html_lib
+import json
 import imaplib
 import re
 from dataclasses import dataclass, field
@@ -16,7 +19,7 @@ from email.header import decode_header, make_header
 from email.message import Message
 from email.utils import parsedate_to_datetime
 
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..config import Candidate, TargetCompany
 from .ats import Job, _job
@@ -32,11 +35,13 @@ SITES = {
     "hirist.com": "hirist",
     "wellfound.com": "wellfound",
     "indeed.com": "indeed",
+    "glassdoor.com": "glassdoor",
+    "glassdoor.co.in": "glassdoor",
     "cutshort.io": "cutshort",
 }
 # Account mail from the same sites (password resets, sign-in codes...) is never opened.
 NOT_ALERTS = re.compile(r"password|verif|otp|one.time|sign.?in|security|login|account|confirm|"
-                        r"invitation|message|connect|application was|applied|viewed your", re.I)
+                        r"invitation|message|connect|application was|applied|viewed your|indeed application", re.I)
 ALL_MAIL = '"[Gmail]/All Mail"'  # alerts can sit in Promotions/Updates or be filtered out of the inbox
 
 
@@ -188,6 +193,32 @@ def hirist(alert: Alert) -> list[Job]:
         jobs.append(_job("hirist", TargetCompany(company=company or "Not stated", country=""),
                          found[1], _plain(title[1]), places, url, posted_at=alert.sent,
                          experience=f"{years} experience" if years else ""))
+    return jobs or _hirist_weekly(alert)
+
+
+TITLE_WORD = re.compile(r"\b(?:head|principal|director|senior|sr|lead|vp|vice|manager|engineer\w*|architect|chief|"
+                        r"staff|avp|cto|associate)\b", re.I)
+
+
+def _hirist_weekly(alert: Alert) -> list[Job]:
+    """Hirist's weekly "10+ Matching Jobs" layout: one link per job, its text "Company - Title (14-25 yrs)"
+    or "Title (12-20 yrs)"; no city in the email (the job page has it)."""
+    jobs, seen = [], set()
+    for href, parts in _blocks(alert, "hirist."):
+        url = _real_link(href)
+        found = re.search(r"/j/[^/]*?-(\d+)/?$", urlsplit(url).path)
+        if not found or found[1] in seen or not parts:
+            continue
+        seen.add(found[1])
+        text = re.sub(r"^\[[^\]]*\]:\s*", "", parts[0])          # "[PREMIUM]: "
+        years = re.search(r"\((\d+\s*-\s*\d+)\s*yrs?\)\s*$", text, re.I)
+        text = text[:years.start()].strip() if years else text
+        left = text.split(" - ")[0]
+        # "GreyOrange - Principal Engineer" names the company first; "Head - Product Engineering" does not.
+        named = " - " in text and len(left.split()) <= 3 and not TITLE_WORD.search(left)
+        company, _, title = text.partition(" - ") if named else ("", "", text)
+        jobs.append(_job("hirist", _company(company), found[1], title.strip(), "", url, posted_at=alert.sent,
+                         experience=f"{years[1].replace(' ', '')} Yrs experience" if years else ""))
     return jobs
 
 
@@ -267,7 +298,82 @@ def instahyre(alert: Alert) -> list[Job]:
     return jobs
 
 
-PARSERS = {"hirist": hirist, "linkedin": linkedin, "iimjobs": iimjobs, "instahyre": instahyre}
+def naukri(alert: Alert) -> list[Job]:
+    """Naukri job-alert mail (daily alert, weekly recap): the title is the link, then company, rating and
+    city. Years and the job id come from the link ("...-15-to-20-years-151226502324"). Only the email is
+    read: the tool never opens Naukri pages itself (the person's own Naukri run reads full ads)."""
+    jobs, seen = [], set()
+    pieces = re.split(r'(<a[^>]+href="[^"]*job-listings-[^"]*"[^>]*>)', alert.html)
+    for k in range(1, len(pieces) - 1, 2):
+        href = html_lib.unescape(re.search(r'href="([^"]+)"', pieces[k])[1])
+        path = urlsplit(href).path.replace("/jd/", "/")
+        jid = re.search(r"-(\d{9,})/?$", path)
+        parts = [" ".join(html_lib.unescape(x).split()) for x in re.split(r"<[^>]+>", pieces[k + 1])]
+        parts = [x for x in parts if re.search(r"\w", x)]
+        if not jid or jid[1] in seen or len(parts) < 2:
+            continue
+        seen.add(jid[1])
+        # Drop the star rating; long names are cut short in the email ("PwC Acceleration Ce...").
+        rest = [x.removesuffix("...").strip() for x in parts[1:5] if not re.fullmatch(r"\d(?:\.\d)?", x)]
+        company, place = (rest + ["", ""])[:2]
+        years = re.search(r"-(\d+)-to-(\d+)-years-\d+/?$", path)
+        jobs.append(_job("naukri", _company(company), jid[1], parts[0], place, f"https://www.naukri.com{path}",
+                         posted_at=alert.sent, experience=f"{years[1]}-{years[2]} Yrs experience" if years else ""))
+    return jobs
+
+
+def _indeed_target(href: str) -> str:
+    """The job link packed (gzip + base64) inside Indeed's tracking link, decoded here without opening it."""
+    m = re.search(r"/v3/([A-Za-z0-9_-]+)", href)
+    if not m:
+        return ""
+    try:
+        token = m[1] + "=" * (-len(m[1]) % 4)
+        return json.loads(gzip.decompress(base64.urlsafe_b64decode(token))).get("u", "")
+    except (ValueError, OSError, AttributeError):
+        return ""
+
+
+def indeed(alert: Alert) -> list[Job]:
+    """Indeed alert or job-match mail: title link, then "Company · Place". Only the job key (jk) is kept.
+    The tool never opens Indeed pages (its terms ban scripts); the person opens the link."""
+    jobs, seen = [], set()
+    pieces = re.split(r'(<a[^>]+href="https://cts\.indeed\.com/[^"]*"[^>]*>)', alert.html)
+    for k in range(1, len(pieces) - 1, 2):
+        target = _indeed_target(html_lib.unescape(re.search(r'href="([^"]+)"', pieces[k])[1]))
+        jk = (parse_qs(urlsplit(target).query).get("jk") or [""])[0]
+        parts = [" ".join(html_lib.unescape(x).split()) for x in re.split(r"<[^>]+>", pieces[k + 1])]
+        parts = [x for x in parts if re.search(r"\w", x)]
+        if not re.fullmatch(r"[0-9a-f]{16}", jk) or jk in seen or len(parts) < 2 or "·" not in parts[1]:
+            continue
+        seen.add(jk)
+        company, _, place = parts[1].partition("·")
+        jobs.append(_job("indeed", _company(company), jk, parts[0], place.strip(),
+                         f"https://in.indeed.com/viewjob?jk={jk}", posted_at=alert.sent,
+                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+    return jobs
+
+
+def glassdoor(alert: Alert) -> list[Job]:
+    """Glassdoor job alert: per job "Company, rating, Title, City, pay estimate, Easy Apply, age".
+    The pay is Glassdoor's own estimate, not the employer's, so it is not used. Only the listing id is
+    kept; the tool never opens Glassdoor pages."""
+    jobs, seen = [], set()
+    for href, parts in _blocks(alert, "jobListing"):
+        jid = (parse_qs(urlsplit(href).query).get("jobListingId") or [""])[0]
+        parts = [x for x in parts if not re.search(r"★|Glassdoor Est|^Easy Apply$|^\d+[dh]$|^\d+\.\d$", x)]
+        if not jid.isdigit() or jid in seen or len(parts) < 3:
+            continue
+        seen.add(jid)
+        company, title, place = parts[0], parts[1], parts[2]
+        jobs.append(_job("glassdoor", _company(company), jid, title, place,
+                         f"https://www.glassdoor.co.in/partner/jobListing.htm?jobListingId={jid}", posted_at=alert.sent,
+                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+    return jobs
+
+
+PARSERS = {"hirist": hirist, "linkedin": linkedin, "iimjobs": iimjobs, "instahyre": instahyre,
+           "naukri": naukri, "indeed": indeed, "glassdoor": glassdoor}
 
 
 def jobs_from_alerts(alerts: list[Alert]) -> tuple[list[Job], dict[str, int]]:
