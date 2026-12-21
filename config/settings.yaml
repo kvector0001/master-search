@@ -59,7 +59,8 @@ dealbreakers_for_all:
 
 naukri:                           # searched in each candidate's own logged-in Edge profile
   pages_per_search: 2             # per job title and place (20 jobs a page)
-  job_age_days: 3                 # only jobs posted in the last 3 days
+  job_age_days: 7                 # jobs posted in the last 7 days (21 Dec 2026, was 3); alert emails too.
+                                  # Naukri's filter takes 1, 3, 7, 15 or 30. run_catchup.bat = 30 days
   max_ads_per_run: 25             # full ads opened per candidate per run
 
 google:

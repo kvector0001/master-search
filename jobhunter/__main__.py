@@ -69,8 +69,22 @@ def setup_sheet(settings: Settings, candidate: Candidate) -> None:
 
 
 def collect(settings: Settings, candidates: list[Candidate], read_all: bool = False,
-            use_naukri: bool = True) -> None:
-    """Read each due company once, then give every candidate the jobs that fit them."""
+            use_naukri: bool = True, days: int | None = None) -> None:
+    """Read each due company once, then give every candidate the jobs that fit them.
+
+    days: a catch-up run looking further back (Naukri's posted-within filter and alert emails);
+    over 7 days it also reads 3 pages a search and up to 60 full ads a person.
+    """
+    global _settings_days
+    if days:
+        settings.naukri.job_age_days = days
+        if days > 7:
+            settings.naukri.pages_per_search = max(settings.naukri.pages_per_search, 3)
+            settings.naukri.max_ads_per_run = 60
+        print(f"Catch-up run: jobs posted in the last {days} days "
+              f"({settings.naukri.pages_per_search} Naukri pages a search, up to "
+              f"{settings.naukri.max_ads_per_run} full ads a person).", flush=True)
+    _settings_days = settings.naukri.job_age_days
     companies = {}
     for c in candidates:
         for t in c.watch_list:
@@ -166,13 +180,16 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
             print(f"  - {s.company}: next read {s.next_read:%d %b} (last: {s.outcome}, {s.detail})")
 
 
+_settings_days = 7    # set by collect() from settings.naukri.job_age_days
+
+
 def _email_alerts(c: Candidate, manual: list[str]) -> list[ats.Job]:
-    """Jobs from the candidate's job-alert emails of the last 3 days (inbox opened read-only)."""
+    """Jobs from the candidate's job-alert emails of the last N days (Naukri's job_age_days; read-only)."""
     if not c.logins.JOB_ALERTS_EMAIL:
         return []
     from .collectors import email_alerts
     try:
-        alerts = email_alerts.read_alerts(c, days=3)
+        alerts = email_alerts.read_alerts(c, days=_settings_days)
     except email_alerts.InboxError as e:
         manual.append(f"Job-alert emails for {c.id}: {e}")
         sources.note("alert emails", sources.FAILED, str(e)[:160], c.id)
@@ -716,6 +733,8 @@ def main() -> int:
                    help="read every company, including ones resting after empty or blocked reads")
     p.add_argument("--no-naukri", action="store_true",
                    help="skip Naukri (it must not be run by an AI assistant; its robots.txt blocks them)")
+    p.add_argument("--days", type=int, choices=[1, 3, 7, 15, 30],
+                   help="catch-up: jobs posted in the last N days (default: naukri.job_age_days in settings)")
     p = sub.add_parser("apply", help="apply to the jobs picked on the jobs page: Naukri, iimjobs, Hirist "
                                      "(not for AI assistants)")
     p.add_argument("candidate", nargs="?", help="default: all active candidates")
@@ -748,7 +767,7 @@ def main() -> int:
             chosen = ([load_candidate(args.candidate, settings)] if args.candidate
                       else load_active_candidates(settings))
             if args.command == "collect":
-                collect(settings, chosen, args.read_all, not args.no_naukri)
+                collect(settings, chosen, args.read_all, not args.no_naukri, args.days)
             elif args.command == "apply":
                 from . import apply_jobs
                 for c in chosen:
