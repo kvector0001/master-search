@@ -153,6 +153,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         </select>
         <button class="btn" id="napply" title="Save the jobs scheduled for the bot to Downloads; the 7 pm run applies to them">Save list for 7 pm (<span id="ncount">0</span>)</button>
         <button class="btn primary" id="applynow" title="Apply to every job scheduled for the bot now, without waiting for 7 pm (Edge asks to open Master Search)">🤖 Bot: apply all scheduled now (<span id="ncount2">0</span>)</button>
+        <button class="btn primary" id="top5" title="Schedule the 5 best jobs on each site the bot applies on (Naukri, iimjobs, Hirist) and apply to them now">🤖 Apply now: top 5 per site</button>
         <button class="btn" id="exp" title="Download all jobs with your marks and notes">Export CSV</button>
       </div>
     </div>
@@ -785,6 +786,29 @@ $('applynow').onclick = () => {
   if (!n) { alert('Nothing to apply to yet: click "Schedule for bot to apply" on some jobs first.'); return; }
   if (!confirm(`Apply now to ${n} job(s) for ${D.name}?\n\nEdge will ask to open Master Search: click Open. A window shows progress; ` +
                `at most ${D.cap || 15} a day per site, 1-3 minutes apart. Refresh this page when it finishes.`)) return;
+  if (!saveList(true)) return;
+  setTimeout(() => { location.href = 'mastersearch://apply/' + encodeURIComponent(D.candidate); }, 2000);
+};
+// 22 Dec 2026: one click for the best jobs on each bot site, applied now (no waiting for 7 pm).
+// Skips jobs with recruiter questions (the bot cannot answer them), skipped, applied or closed ones.
+function topPerSite(n) {
+  const by = {};
+  for (const r of [...D.rows].sort((a, b) => b.score - a.score)) {
+    const m = marks[r.url] || {};
+    if (!botCan(r) || r.apply_how === 'questions' || r.gone || r.tool_status || m.veto || m.status || r.score < 60) continue;
+    if ((by[r.source] ||= []).length < n) by[r.source].push(r);
+  }
+  return by;
+}
+$('top5').style.display = (D.autoapply || []).length && D.local ? '' : 'none';
+$('top5').onclick = () => {
+  const by = topPerSite(5), all = Object.values(by).flat();
+  if (!all.length) { alert('No job is ready for the bot: none on ' + (D.autoapply || []).map(nice).join(', ') + ' scores 60+ without recruiter questions.'); return; }
+  const lines = Object.entries(by).map(([s, rs]) => nice(s) + ':\n' + rs.map(r => `  ${r.score}  ${r.title} | ${r.company}`).join('\n')).join('\n');
+  if (!confirm(`Apply now to these ${all.length} job(s) for ${D.name}?\n\n${lines}\n\nEdge asks to open Master Search: click Open. ` +
+               `A window shows progress, 1-3 minutes between jobs. Refresh this page when it finishes; applied jobs are under the Applied tab.`)) return;
+  for (const r of all) (marks[r.url] ||= {}).naukri = true;
+  save(); countPicks(); render();
   if (!saveList(true)) return;
   setTimeout(() => { location.href = 'mastersearch://apply/' + encodeURIComponent(D.candidate); }, 2000);
 };
