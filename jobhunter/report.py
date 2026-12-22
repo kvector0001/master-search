@@ -145,7 +145,7 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         if r["url"] in done:
             d = done[r["url"]]
             r["tool_status"], r["tool_on"], r["tool_detail"] = d["status"], d["on"], d["detail"]
-    data = {"candidate": c.id, "name": c.id if public else c.prefs.candidate.full_name,
+    data = {"candidate": c.id, "name": c.id.removesuffix("-MS"),   # PR, Vector: no real names on any page (22 Dec 2026)
             "built": datetime.now().strftime("%d %b %Y, %H:%M"),
             "latest": max((r["last_seen"] for r in rows), default=""), "rows": rows,
             # Days the tool ran, newest first, for the "When found" filter.
