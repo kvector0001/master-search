@@ -139,3 +139,19 @@ def test_auto_pick_counts_per_site():
     from jobhunter.__main__ import _per_site
     rows = [{"source": s, "n": i} for i, s in enumerate(["naukri", "naukri", "hirist", "naukri", "iimjobs", "hirist"])]
     assert [r["n"] for r in _per_site(rows, 2)] == [0, 1, 2, 4, 5]
+
+
+def test_same_job_on_two_sites_is_picked_once():
+    from jobhunter.__main__ import _maybe_same
+    assert _maybe_same("Senior Engineering Manager", "Senior Engineering Manager - Billing Platform")
+    assert not _maybe_same("Engineering Manager", "Principal Architect")
+
+
+def test_current_employer_written_without_spaces_is_excluded():
+    from jobhunter import rules
+    from test_collect import PREFS, job
+    prefs = PREFS.model_copy(deep=True)
+    prefs.companies.exclude_companies = ["Acme Bank"]
+    j = job()
+    j.company = "AcmeBank"
+    assert rules.excluded(j, prefs)

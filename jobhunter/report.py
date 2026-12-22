@@ -145,6 +145,14 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         if r["url"] in done:
             d = done[r["url"]]
             r["tool_status"], r["tool_on"], r["tool_detail"] = d["status"], d["on"], d["detail"]
+    # freehire's own skills fit (fitcheck command, 22 Dec 2026): "75" or "50" = 75%+ / 50%+.
+    fit_path = folder / "freehire_fit.csv"
+    if fit_path.is_file():
+        with fit_path.open(encoding="utf-8-sig", newline="") as f:
+            fit = {x["url"]: x for x in csv.DictReader(f)}
+        for r in rows:
+            if r["url"] in fit:
+                r["fh_fit"], r["fh_url"] = fit[r["url"]]["fit_band"], fit[r["url"]]["freehire_url"]
     data = {"candidate": c.id, "name": c.id.removesuffix("-MS"),   # PR, Vector: no real names on any page (22 Dec 2026)
             "built": datetime.now().strftime("%d %b %Y, %H:%M"),
             "latest": max((r["last_seen"] for r in rows), default=""), "rows": rows,

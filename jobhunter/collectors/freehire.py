@@ -40,15 +40,25 @@ def _job(h: dict) -> Job | None:
                apply_url=h.get("apply_url") or "")
 
 
-def search(web: Web, titles: list[str], cities: list[str], days: int = 7, pages: int = 2) -> tuple[list[Job], int]:
-    """Jobs for the wanted titles in the home cities or remote from India. Returns (jobs, 0)."""
+def _company_queries(companies: list[str]) -> list[str]:
+    clean = sorted({" ".join(re.sub(r'["()]', " ", c).split()) for c in companies if c.strip()})
+    return [" OR ".join(f'"{c}"' for c in clean[i:i + PER_QUERY]) for i in range(0, len(clean), PER_QUERY)]
+
+
+def search(web: Web, titles: list[str], cities: list[str], days: int = 14, pages: int = 2,
+           companies: list[str] = ()) -> tuple[list[Job], int]:
+    """Jobs for the wanted titles, and every job of the watched companies (22 Dec 2026), in the home
+    cities or remote from India. Free use allows 300 requests a minute and no daily cap: a 30-day
+    search is about 100 requests. Returns (jobs, 0)."""
     places = [{"cities": ",".join(cities)}] if cities else []
     places.append({"work_mode": "remote", "countries": "in"})
     jobs: dict[str, Job] = {}
-    for q in _queries(titles):
+    asks = [({"q": q}, pages) for q in _queries(titles)]
+    asks += [({"q": q, "q_fields": "company"}, 1) for q in _company_queries(list(companies))]
+    for ask, pages in asks:
         for place in places:
             for page in range(pages):
-                data = web.get(SEARCH, params={"q": q, "limit": LIMIT, "offset": page * LIMIT,
+                data = web.get(SEARCH, params={**ask, "limit": LIMIT, "offset": page * LIMIT,
                                                "description_format": "text", "open_within_days": days,
                                                **place}, timeout=60).json()
                 if ignored := (data.get("meta") or {}).get("ignored_params"):
@@ -60,3 +70,31 @@ def search(web: Web, titles: list[str], cities: list[str], days: int = 7, pages:
                 if len(hits) < LIMIT:
                     break
     return list(jobs.values()), 0
+
+
+def fit_bands(web: Web, key: str, cities: list[str], days: int = 30, bands=(75, 50), pages: int = 5) -> dict[str, dict]:
+    """freehire's own skills fit for the signed-in person (22 Dec 2026): slug -> {band, title, company}.
+
+    freehire gives no fit number per job; with the person's key it ranks jobs by how much of their
+    skills tags the profile covers and keeps those at or above `min_skill_match`. Asking at each band
+    (75%, 50%) and keeping the highest band a job reaches gives "freehire fit 75%+" / "50%+". Only the
+    top of its ranking is read (its depth bound), so a job missing here may still fit."""
+    auth = {"Authorization": f"Bearer {key}"}
+    places = [{"cities": ",".join(cities)}] if cities else []
+    places.append({"work_mode": "remote", "countries": "in"})
+    out: dict[str, dict] = {}
+    for band in sorted(bands, reverse=True):
+        for place in places:
+            for page in range(pages):
+                data = web.get(SEARCH.replace("/agent/", "/"), headers=auth, timeout=60, params={
+                    "sort": "match", "min_skill_match": band, "limit": LIMIT, "offset": page * LIMIT,
+                    "open_within_days": days, **place}).json()
+                if ignored := (data.get("meta") or {}).get("ignored_params"):
+                    raise ValueError(f"freehire ignored {ignored}: are skills saved in the profile?")
+                hits = data.get("data") or []
+                for h in hits:
+                    if h.get("public_slug") and h["public_slug"] not in out:
+                        out[h["public_slug"]] = {"band": band, "title": h.get("title", ""), "company": h.get("company", "")}
+                if len(hits) < LIMIT:
+                    break
+    return out

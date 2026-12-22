@@ -226,13 +226,15 @@ def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
     """Jobs from the remote-only boards switched on in settings, shared by all candidates."""
     titles = [t for c in candidates for role in c.prefs.roles.values() for t in role.titles]
     cities = sorted({n.city.title() for c in candidates for n in c.prefs.location.near_home})
+    companies = [t.company for c in candidates for t in c.watch_list]
     readers = {"himalayas": lambda: remote_boards.himalayas(web, titles),
                "weworkremotely": lambda: remote_boards.weworkremotely(web),
                "remoteok": lambda: remote_boards.remoteok(web),
                "jobicy": lambda: remote_boards.jobicy(web),
                "workingnomads": lambda: remote_boards.workingnomads(web),
                # freehire allows 300 searches a minute: a short gap is still polite (22 Dec 2026)
-               "freehire": lambda: freehire.search(Web((1, 3)), titles, cities, days=max(_settings_days, 3))}
+               "freehire": lambda: freehire.search(Web((1, 3)), titles, cities, days=max(_settings_days, 14),
+                                                   pages=5 if _settings_days > 14 else 2, companies=companies)}
     out = []
     for name, read in readers.items():
         if not settings.sources.get(name):
@@ -423,14 +425,75 @@ def _auto_pick(settings: Settings, c: Candidate, keep: list[dict], taken: list[d
     if rule.mode == "off":
         return
     from .apply_jobs import log_path, read_log
-    seen = {r["url"] for r in read_log(log_path(settings, c.id))}
+    log = read_log(log_path(settings, c.id))
+    seen = {r["url"] for r in log}
+    # 22 Dec 2026: the same job on another site (same firm, same title words) is not picked twice.
+    done = [(copies.firm(r["company"]), r["title"]) for r in log] + [(copies.firm(r["company"]), r["title"]) for r in taken]
+    fresh = []
+    for r in keep:
+        if not r["_pick_ok"] or r["url"] in seen:
+            continue
+        if any(f == copies.firm(r["company"]) and _maybe_same(t, r["title"]) for f, t in done):
+            continue
+        done.append((copies.firm(r["company"]), r["title"]))
+        fresh.append(r)
     old = {id(r) for r in taken}
-    picks = [r for r in _per_site(list(taken) + [r for r in keep if r["_pick_ok"] and r["url"] not in seen],
-                                  rule.per_day) if id(r) not in old]
+    picks = [r for r in _per_site(list(taken) + fresh, rule.per_day) if id(r) not in old]
     for r in picks:
         r["auto_pick"] = rule.mode
     if picks:
         print(f"  auto-pick ({rule.mode}): " + "; ".join(f"{r['score']} {r['title']} | {r['company']}" for r in picks))
+
+
+FIT_FILE = "freehire_fit.csv"     # in the candidate's output folder: our job link -> freehire fit band
+
+
+def fit_check(settings: Settings, c: Candidate) -> None:
+    """freehire's skills fit next to our score (22 Dec 2026). Writes output/freehire_fit.csv (read by
+    the page: 'freehire fit 75%+') and output/fit_compare_<date>.csv, biggest disagreements first."""
+    key = c.logins.FREEHIRE_API_KEY.get_secret_value().strip()
+    if not key:
+        print(f"{c.id}: no FREEHIRE_API_KEY in 3_logins.env")
+        return
+    cities = sorted({n.city.title() for n in c.prefs.location.near_home})
+    fit = freehire.fit_bands(Web((1, 3)), key, cities)
+    by_firm: dict[str, list] = {}
+    for slug, f in fit.items():
+        by_firm.setdefault(copies.firm(f["company"]), []).append((slug, f))
+    rows = report.load_rows(settings.output(c.id))
+    matched = []
+    for r in rows:
+        slug = next((u.rsplit("/", 1)[-1] for u in (r["url"], r.get("also_url", "")) if "freehire.me/jobs/" in (u or "")), "")
+        f = fit.get(slug)
+        if not f:
+            same = [x for x in by_firm.get(copies.firm(r["company"]), []) if copies.twin(x[1]["title"], r["title"])]
+            if same:
+                slug, f = same[0]
+        if f:
+            matched.append((r, slug, f["band"]))
+    folder = settings.output(c.id)
+    with (folder / FIT_FILE).open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["url", "fit_band", "freehire_url", "checked_on"])
+        w.writerows([(r["url"], b, f"https://freehire.me/jobs/{s}", date.today().isoformat()) for r, s, b in matched])
+    ours = {id(r) for r, _, _ in matched}
+    compare = [{"freehire_fit": f"{b}%+", "our_score": r["score"],
+                "ours": r["reason"].split(";")[0].removeprefix("DROPPED: ") if r.get("dropped") else "listed",
+                "title": r["title"], "company": r["company"], "source": r["source"], "url": r["url"]}
+               for r, _, b in matched]
+    compare.sort(key=lambda x: -abs((int(x["freehire_fit"][:2]) + 10) - int(x["our_score"] or 0)))
+    path = folder / f"fit_compare_{date.today().isoformat()}.csv"
+    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, list(compare[0]) if compare else ["freehire_fit"])
+        w.writeheader()
+        w.writerows(compare)
+    listed = [r for r in rows if not r.get("dropped")]
+    top = [r for r in listed if int(r["score"] or 0) >= 70]
+    print(f"{c.id}: freehire fit read for {len(fit)} jobs (75%+: {sum(f['band'] == 75 for f in fit.values())}); "
+          f"{len(matched)} of our saved jobs found there.")
+    print(f"  our 70+ jobs: {len(top)}, of them freehire 50%+: {sum(id(r) in ours for r in top)}")
+    print(f"  freehire 50%+ jobs we dropped: {sum(1 for r, _, _ in matched if r.get('dropped'))}")
+    print(f"  {path}")
 
 
 def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
@@ -447,6 +510,13 @@ def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
            for u in dict.fromkeys(u.strip() for u in urls) if u and u not in have]
     write_log(path, log + new)
     return len(new)
+
+
+def _maybe_same(a: str, b: str) -> bool:
+    """For applying, err on the safe side: one title's words inside the other's is the same job
+    ('Senior Engineering Manager' on Hirist and '... - Billing Platform' on iimjobs)."""
+    wa, wb = copies.words(a), copies.words(b)
+    return len(wa & wb) >= 2 and (wa <= wb or wb <= wa or copies.twin(a, b))
 
 
 def _per_site(rows: list[dict], per_day: int) -> list[dict]:
@@ -837,6 +907,8 @@ def main() -> int:
                    help="open each picked job and say what would happen, without applying")
     p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
     p.add_argument("link")
+    p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY)")
+    p.add_argument("candidate")
     p = sub.add_parser("applied", help="record jobs the person applied to by hand (shown 'Applied by you')")
     p.add_argument("candidate")
     p.add_argument("urls", nargs="+")
@@ -851,6 +923,10 @@ def main() -> int:
             setup_sheet(settings, load_candidate(args.candidate, settings))
         elif args.command == "apply-link":
             return apply_link(settings, args.link)
+        elif args.command == "fitcheck":
+            c = load_candidate(args.candidate, settings)
+            fit_check(settings, c)
+            print(f"page: {report.write(settings, c)}")
         elif args.command == "applied":
             c = load_candidate(args.candidate, settings)
             n = record_applied(settings, c, args.urls)

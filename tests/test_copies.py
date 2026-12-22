@@ -61,6 +61,8 @@ def test_freehire_source_reads_jobs():
                                 "apply_url": "https://freehire.me/api/v1/go/b1"}], "meta": {}})
     jobs, _ = freehire.search(W(), [f"title {i}" for i in range(7)], ["Bengaluru"], days=3)
     assert len(asked) == 4                                  # 2 groups of titles x (city, remote India)
+    jobs2, _ = freehire.search(W(), ["title 0"], ["Bengaluru"], companies=["Acme", "Beta Co"])
+    assert asked[-1]["q"] == '"Acme" OR "Beta Co"' and asked[-1]["q_fields"] == "company"
     assert asked[0]["q"].startswith('title:"title 0" OR title:"title 1"') and asked[0]["open_within_days"] == 3
     by = {j.url: j for j in jobs}
     assert set(by) == {"https://freehire.me/jobs/b1", "https://freehire.me/jobs/r1"}

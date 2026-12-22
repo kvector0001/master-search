@@ -635,6 +635,8 @@ function card(r) {
   for (const g of (r.matched_good_to_have || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip good', nice(g)));
   if (/AD TEXT NOT READ/.test(r.reason || '')) top.append(el('span', 'chip warn', 'Full ad not read, open it'));
   if (r.apply_how) chips.append(el('span', 'chip' + (r.apply_how === 'one-click' ? ' good' : ''), nice(r.source) + ': ' + r.apply_how));
+  if (r.fh_fit) { const fc = el('span', 'chip' + (+r.fh_fit >= 75 ? ' good' : ''), `freehire fit ${r.fh_fit}%+`);
+    fc.title = "freehire's own match of this job's skills tags with the skills in the freehire profile (skills only)"; chips.append(fc); }
   for (const p of (r.perks || '').split(',').map(s => s.trim()).filter(Boolean)) chips.append(el('span', 'chip perk', p));
   mid.append(top);
   if (r.gone) mid.append(el('div', 'toolsays', (st(r) === 'Applied' ? 'Applied' + (m.on ? ' ' + fmtDate(m.on) : '') + ' · ad ' : 'Not ')

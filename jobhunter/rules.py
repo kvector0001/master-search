@@ -69,4 +69,7 @@ def location_bucket(job: Job, prefs: Preferences) -> str | None:
 
 
 def excluded(job: Job, prefs: Preferences) -> bool:
-    return _mentions(job.company, prefs.companies.exclude_companies)
+    """Also when spaces or punctuation differ: "AcmeBank", "Acme. Bank" for "Acme Bank" (22 Dec 2026)."""
+    squash = lambda t: re.sub(r"[^a-z0-9]", "", t.casefold())
+    return _mentions(job.company, prefs.companies.exclude_companies) or any(
+        squash(n) and squash(n) in squash(job.company) for n in prefs.companies.exclude_companies)
