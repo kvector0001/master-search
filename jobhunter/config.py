@@ -405,6 +405,7 @@ class Logins(BaseModel):
     LINKEDIN_PASSWORD: SecretStr = SecretStr("")
     JOB_ALERTS_EMAIL: str = ""                              # inbox the job sites send alerts to
     JOB_ALERTS_APP_PASSWORD: SecretStr = SecretStr("")      # Gmail app password, read-only use
+    FREEHIRE_API_KEY: SecretStr = SecretStr("")             # freehire.me personal key (free account), 22 Dec 2026
 
 
 @dataclass(frozen=True)
