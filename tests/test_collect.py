@@ -79,7 +79,12 @@ def test_workday_pages_and_total():
     ("India", False, "check location"),
 ])
 def test_location(location, remote, bucket):
-    assert rules.location_bucket(job(location=location, remote=remote), PREFS) == bucket
+    # The rules, with fixed area lists (each candidate's own lists change, 22 Dec 2026).
+    prefs = PREFS.model_copy(deep=True)
+    area = prefs.location.near_home[0]
+    area.accept_areas, area.reject_areas = ["Whitefield", "Outer Ring Road"], ["Manyata", "Electronic City"]
+    area.other_in_city = "flag_for_review"
+    assert rules.location_bucket(job(location=location, remote=remote), prefs) == bucket
 
 
 @pytest.mark.parametrize("title, fits", [

@@ -292,8 +292,8 @@ function progress() {
   const body = $('progbody'); if (!body) return; body.replaceChildren();
   const ago = d => { const t = new Date((D.latest || '') + 'T00:00:00'); t.setDate(t.getDate() - d); return t.toISOString().slice(0, 10); };
   const week = ago(7), L = D.rows.filter(r => !r.dropped), sc = r => +r.score || 0;
-  const botDone = L.filter(r => r.tool_status === 'Applied'), botAuto = botDone.filter(r => r.auto_pick === 'on');
-  const you = L.filter(r => st(r) === 'Applied' && r.tool_status !== 'Applied');
+  const botDone = L.filter(r => r.tool_status === 'Applied' && !byHand(r)), botAuto = botDone.filter(r => r.auto_pick === 'on');
+  const you = L.filter(r => (st(r) === 'Applied' && r.tool_status !== 'Applied') || byHand(r));
   const needs = L.filter(r => r.tool_status && r.tool_status !== 'Applied'), sched = L.filter(botScheduled);
   const skip = L.filter(r => st(r) === 'Skip');
   const rest = L.filter(r => !st(r) && !r.tool_status && !botScheduled(r));
@@ -550,6 +550,8 @@ function visible() {
 
 // The apply run (Naukri, iimjobs, Hirist) can send it: not a job that must be applied on the company site.
 // Bot tab: jobs scheduled for the bot (by you or auto-picked), and every job the bot has tried.
+// Applied before the bot got there (it found "Applied" on the site), or recorded as applied by the person.
+function byHand(r) { return r.tool_status === 'Applied' && /already applied|applied by you/i.test(r.tool_detail || ''); }
 function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status && ((m.naukri && !m.veto) || (r.auto_pick === 'on' && !m.veto)); }
 function botTracked(r) { return botScheduled(r) || !!r.tool_status; }
 function botCan(r) { return (D.autoapply || []).includes(r.source) && r.apply_how !== 'company site' && !r.dropped && r.tool_status !== 'Applied'; }
@@ -611,7 +613,7 @@ function card(r) {
 
   const top = el('div', 'chips'), chips = el('div', 'chips');
   // What the bot did, or that it is waiting to apply.
-  if (r.tool_status === 'Applied') top.append(el('span', 'chip good', '✅ Applied by bot ' + fmtDate(r.tool_on)));
+  if (r.tool_status === 'Applied') top.append(el('span', 'chip good', (byHand(r) ? '✅ Applied by you ' : '✅ Applied by bot ') + fmtDate(r.tool_on)));
   else if (r.tool_status) top.append(el('span', 'chip warn', '⚠ Bot: ' + r.tool_status + (r.tool_on ? ' ' + fmtDate(r.tool_on) : '')));
   else if (botScheduled(r) && !r.auto_pick) top.append(el('span', 'chip auto', '🕖 Scheduled for the bot'));
   if (r.auto_pick) top.append(el('span', 'chip auto', r.auto_pick === 'on'

@@ -39,7 +39,7 @@ def test_shipped_config(root):
     assert points["gulf_hq_employer"] == 10 and points["domain_match"] == 10
     near = c.prefs.location.near_home[0]
     assert c.prefs.location.remote and near.city == "bengaluru"
-    assert near.other_in_city == "flag_for_review"
+    assert near.other_in_city in ("flag_for_review", "accept")   # accept since 22 Dec 2026
     assert len(c.watch_list) >= 18  # the list grows as companies are added
 
 

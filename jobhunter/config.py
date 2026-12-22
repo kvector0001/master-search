@@ -151,6 +151,9 @@ class NearHome(Strict):
     accept_areas: list[str] = []
     reject_areas: list[str] = []  # checked first
     other_in_city: Literal["flag_for_review", "reject", "accept"] = "flag_for_review"
+    # 22 Dec 2026: areas that earn a small nudge for a short commute (not a filter); points not used yet.
+    prefer_areas: list[str] = []
+    prefer_areas_points: int = Field(default=0, ge=0, le=10)
     # Map position of home (an area centre is enough), for the distance shown on each card.
     home_lat: float | None = Field(default=None, ge=-90, le=90)
     home_lon: float | None = Field(default=None, ge=-180, le=180)

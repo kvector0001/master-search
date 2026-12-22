@@ -411,8 +411,9 @@ def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
     db.close()
 
 
-def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
-    """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day a site at most).
+def _auto_pick(settings: Settings, c: Candidate, keep: list[dict], taken: list[dict] = ()) -> None:
+    """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day a site at most,
+    counting the rows already tagged today: taken).
 
     trial: the page shows "would auto-apply", nothing is sent. on: the apply run after the 8 am search
     (and the 7 pm one) applies to them.
@@ -423,11 +424,29 @@ def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
         return
     from .apply_jobs import log_path, read_log
     seen = {r["url"] for r in read_log(log_path(settings, c.id))}
-    picks = _per_site([r for r in keep if r["_pick_ok"] and r["url"] not in seen], rule.per_day)
+    old = {id(r) for r in taken}
+    picks = [r for r in _per_site(list(taken) + [r for r in keep if r["_pick_ok"] and r["url"] not in seen],
+                                  rule.per_day) if id(r) not in old]
     for r in picks:
         r["auto_pick"] = rule.mode
     if picks:
         print(f"  auto-pick ({rule.mode}): " + "; ".join(f"{r['score']} {r['title']} | {r['company']}" for r in picks))
+
+
+def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
+    """Jobs the person applied to by hand, into applied.csv (22 Dec 2026): the page shows
+    'Applied by you', the bot never opens them, and the Progress panel counts them as yours."""
+    from .apply_jobs import APPLIED, log_path, read_log, site_of, write_log
+    saved = {r["url"]: r for r in report.load_rows(settings.output(c.id))}
+    path = log_path(settings, c.id)
+    log = read_log(path)
+    have = {r["url"] for r in log if r["status"] == APPLIED}
+    new = [{"url": u, "site": site_of(u) or "", "title": saved.get(u, {}).get("title", ""),
+            "company": saved.get(u, {}).get("company", ""), "status": APPLIED,
+            "on": date.today().isoformat(), "detail": "applied by you"}
+           for u in dict.fromkeys(u.strip() for u in urls) if u and u not in have]
+    write_log(path, log + new)
+    return len(new)
 
 
 def _per_site(rows: list[dict], per_day: int) -> list[dict]:
@@ -556,6 +575,10 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
                 keep.append(row)
         keep.sort(key=lambda r: -int(r["score"]))
         drop.sort(key=lambda r: (-int(r["score"]), r["reason"], r["company"]))
+        if day == date.today().isoformat():
+            # 22 Dec 2026: today's rules may pick more (the apply run reads today's file only).
+            _auto_pick(settings, c, [r for r in keep if not r.get("auto_pick")],
+                       taken=[r for r in keep if r.get("auto_pick")])
         for path, content in ((jf, keep), (df, drop)):
             _write_rows(settings, path, content)
     return rescored, newly
@@ -814,6 +837,9 @@ def main() -> int:
                    help="open each picked job and say what would happen, without applying")
     p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
     p.add_argument("link")
+    p = sub.add_parser("applied", help="record jobs the person applied to by hand (shown 'Applied by you')")
+    p.add_argument("candidate")
+    p.add_argument("urls", nargs="+")
     args = parser.parse_args()
     if args.log:
         log = open(args.log, "a", encoding="utf-8", buffering=1)
@@ -825,6 +851,10 @@ def main() -> int:
             setup_sheet(settings, load_candidate(args.candidate, settings))
         elif args.command == "apply-link":
             return apply_link(settings, args.link)
+        elif args.command == "applied":
+            c = load_candidate(args.candidate, settings)
+            n = record_applied(settings, c, args.urls)
+            print(f"{c.id}: {n} jobs recorded as applied by you; page: {report.write(settings, c)}")
         elif args.command == "publish":
             from . import publish as site
             chosen = load_active_candidates(settings)
