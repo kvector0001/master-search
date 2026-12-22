@@ -125,8 +125,12 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <aside id="aside">
     <button class="reset" id="reset2" style="margin:0 0 12px">Clear all filters</button>
     <div class="fgroup"><h4>Quick picks</h4>
-      <label class="opt"><input type="checkbox" id="only1c"> <span class="sym" style="margin:0">⚡ 1-click</span>&nbsp;1-click apply only</label>
-      <label class="opt"><input type="checkbox" id="onlybot"> <span class="sym bot" style="margin:0">🤖 Bot</span>&nbsp;the tool can apply</label>
+      <select class="btn" id="howapply" style="width:100%" title="22 Dec 2026: who can apply to the job">
+        <option value="">How to apply: any</option>
+        <option value="bot">🤖 Bot can apply (1-click, not tried yet)</option>
+        <option value="botfailed">⚠ Bot tried but could not (needs you)</option>
+        <option value="manual">✋ Apply by hand (company site, questions, other sites)</option>
+      </select>
       <select class="btn" id="skmin" style="width:100%;margin-top:6px"><option value="0">Skills match: any</option><option value="90">Skills match 90-100%</option><option value="75">Skills match 75%+</option><option value="60">Skills match 60%+</option></select>
     </div>
     <div class="fgroup" id="g-my"><h4>My filters</h4><div id="f-my"></div></div>
@@ -151,7 +155,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         <select class="btn" id="sort">
           <option value="score">Best match first</option><option value="new">Newest first</option><option value="co">By company</option>
         </select>
-        <button class="btn" id="napply" title="Save the jobs scheduled for the bot to Downloads; the 7 pm run applies to them">Save list for 7 pm (<span id="ncount">0</span>)</button>
+        <button class="btn" id="napply" title="Saves one list of every job you scheduled to Downloads; the 7 pm run applies to them">📅 Schedule all for 7 pm (<span id="ncount">0</span>)</button>
         <button class="btn primary" id="applynow" title="Apply to every job scheduled for the bot now, without waiting for 7 pm (Edge asks to open Master Search)">🤖 Bot: apply all scheduled now (<span id="ncount2">0</span>)</button>
         <button class="btn primary" id="top5" title="Schedule the 5 best jobs on each site the bot applies on (Naukri, iimjobs, Hirist) and apply to them now">🤖 Apply now: top 5 per site</button>
         <button class="btn" id="exp" title="Download all jobs with your marks and notes">Export CSV</button>
@@ -521,11 +525,10 @@ function visible() {
   const q = $('q').value.trim().toLowerCase(), min = +$('min').value, when = $('when').value;
   const last5 = (D.runs || [D.latest]).slice(0, 5);
   const onlyAuto = $('onlyauto').checked, onlyGulf = $('onlygulf').checked;
-  const skMin = +$('skmin').value, only1c = $('only1c').checked, onlyBot = $('onlybot').checked;
+  const skMin = +$('skmin').value, how = $('howapply').value;
   return D.rows.filter(r => {
     if (skMin && !(parseInt(r.skills) >= skMin)) return false;
-    if (only1c && r.apply_how !== 'one-click') return false;
-    if (onlyBot && !botCan(r)) return false;
+    if (how && applyWay(r) !== how) return false;
     if (onlyAuto && !r.auto_pick) return false;
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
     for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
@@ -555,6 +558,13 @@ function visible() {
 function byHand(r) { return r.tool_status === 'Applied' && /already applied|applied by you/i.test(r.tool_detail || ''); }
 function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status && ((m.naukri && !m.veto) || (r.auto_pick === 'on' && !m.veto)); }
 function botTracked(r) { return botScheduled(r) || !!r.tool_status; }
+// One of: applied (by the bot or by you), botfailed (the bot tried: needs input), bot (it can apply:
+// one-click on a bot site, not tried yet), manual (company site, recruiter questions, any other site).
+function applyWay(r) {
+  if (r.tool_status === 'Applied' || st(r) === 'Applied') return 'applied';
+  if (r.tool_status) return 'botfailed';
+  return botCan(r) && r.apply_how !== 'questions' ? 'bot' : 'manual';
+}
 function botCan(r) { return (D.autoapply || []).includes(r.source) && r.apply_how !== 'company site' && !r.dropped && r.tool_status !== 'Applied'; }
 // ----- cards -----
 function points(reason) {
@@ -706,9 +716,9 @@ function card(r) {
   if ((D.autoapply || []).includes(r.source) && !r.dropped && r.tool_status !== 'Applied' && r.auto_pick !== 'on') {
     const how = {'one-click': 'one click', 'questions': 'has recruiter questions', 'company site': 'company site, apply there'}[r.apply_how] || '';
     const pk = el('button', 'btn' + (m.naukri ? ' on-pick' : ''), m.naukri ? '✓ Scheduled for bot (click to cancel)' : '🤖 Schedule for bot to apply');
-    pk.title = 'The bot applies on ' + nice(r.source) + (how ? ' (' + how + ')' : '') + ' at 7 pm, or now with "Bot: apply all scheduled now". Click again to cancel.';
-    // On the laptop the apply list is saved at once, so the 7 pm run picks it up with no other click.
-    pk.onclick = () => { (marks[r.url] ||= {}).naukri = !m.naukri; save(); countPicks(); render(); if (D.local) saveList(true); };
+    pk.title = 'Adds it to your list for the bot on ' + nice(r.source) + (how ? ' (' + how + ')' : '') + '. Then click "Schedule all for 7 pm" or "Bot: apply all scheduled now" once, at the top. Click again to cancel.';
+    // 22 Dec 2026: only remembered in this browser; one file is saved by "Schedule all for 7 pm" or "Bot: apply now".
+    pk.onclick = () => { (marks[r.url] ||= {}).naukri = !m.naukri; save(); countPicks(); render(); };
     acts.append(pk);
   }
   if (m.on) acts.append(el('div', 'stamp', `${m.status === 'Skip' ? 'Skipped' : 'Applied'} ${fmtDate(m.on)}${m.by ? ' by the tool' : ''}`));
@@ -776,7 +786,7 @@ function saveList(quiet) {
   const blob = new Blob([JSON.stringify({candidate: D.candidate, key: D.key || '', saved: new Date().toISOString(), jobs, skip}, null, 1)], {type: 'application/json'});
   const a = el('a'); a.href = URL.createObjectURL(blob);
   a.download = `apply_list_${D.candidate}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`; a.click();
-  if (!quiet) alert(`Saved ${jobs.length} job(s) to Downloads. Click "Bot: apply all scheduled now", or the 7 pm run applies to them (at most ${D.cap || 15} a day per site).`);
+  if (!quiet) alert(`Scheduled: ${jobs.length} job(s) saved to Downloads in one list. The 7 pm run applies to them (or click "Bot: apply all scheduled now") (at most ${D.cap || 15} a day per site).`);
   return true;
 }
 $('napply').onclick = () => saveList(false);
@@ -824,9 +834,9 @@ $('exp').onclick = () => {
   const a = el('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv'}));
   a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
-['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf', 'skmin', 'only1c', 'onlybot'].forEach(id => $(id).addEventListener('input', render));
+['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf', 'skmin', 'howapply'].forEach(id => $(id).addEventListener('input', render));
 $('reset2').onclick = () => $('reset').click();
-$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; $('skmin').value = 0; $('only1c').checked = false; $('onlybot').checked = false; myOn.clear(); myBox();
+$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; $('skmin').value = 0; $('howapply').value = ''; myOn.clear(); myBox();
   Object.values(facets).forEach(s => s.clear()); facetsAll();
   render(); };
 $('ftoggle').onclick = () => $('aside').classList.toggle('show');
