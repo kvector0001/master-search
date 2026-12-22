@@ -2,6 +2,8 @@
 rem Master Search - daily search for all active candidates.
 rem Started by Windows Task Scheduler ("Master Search - collect", 08:00). Safe to double-click too.
 rem Reads company sites, remote boards and Naukri, then rebuilds each candidate's jobs.html.
+rem Then (22 Dec 2026) applies to the auto-picked jobs on Naukri, iimjobs and Hirist (up to
+rem apply.auto_pick.per_day a site per person; their own log: apply_<date>.log).
 rem Shows its progress in this window and writes the same to the log:
 rem   %LOCALAPPDATA%\MasterSearch\logs\collect_<date>.log
 setlocal
@@ -27,6 +29,12 @@ echo Log: %LOG%
 echo.
 "%PY%" -m jobhunter --log "%LOG%" collect
 set RC=%ERRORLEVEL%
+if "%RC%"=="0" (
+  echo.
+  echo Applying to the auto-picked jobs now: 1-3 minute gaps between applications.
+  title Master Search - applying to auto-picked jobs - leave Edge windows alone
+  "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" apply
+)
 rem Update the PIN-locked phone site (skipped with a note if publish_pins.env is missing).
 "%PY%" -m jobhunter --log "%LOG%" publish
 echo ==== %DATE% %TIME% end (exit %RC%) >> "%LOG%"

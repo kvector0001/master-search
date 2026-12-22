@@ -326,14 +326,16 @@ def _parts_v2(job, prefs, v, years, text, cvs) -> list[tuple[str, int]]:
     return out
 
 
-def auto_pick_ok(job: Job, v: Verdict, prefs: Preferences) -> str:
-    """'' when the job may be auto-picked, else the first rule it fails. Every rule must hold."""
+def auto_pick_ok(job: Job, v: Verdict, prefs: Preferences, km: float | None = None) -> str:
+    """'' when the job may be auto-picked, else the first rule it fails. Every rule must hold.
+
+    km: road km from home to the job's known place or office, when there is one."""
     rule = prefs.apply.auto_pick
     if v.dropped:
         return "dropped"
     if job.source.lower() not in prefs.apply.auto_apply_on:
         return "not a site the tool applies on"
-    if v.location_bucket == "check location":
+    if v.location_bucket == "check location" and not _place_ok(job, prefs, km):
         return "place not confirmed"    # P1: never auto-apply where he may have to relocate
     if job.source == "naukri" and job.apply_how != "one-click":
         return "not one-click apply"
@@ -351,6 +353,21 @@ def auto_pick_ok(job: Job, v: Verdict, prefs: Preferences) -> str:
         # Scoring 3: cv_share is the skills match (how much of what the ad asks he can do).
         return f"{'skills' if v.skills else 'CV'} match under {rule.min_cv_match}%"
     return ""
+
+
+def _place_ok(job: Job, prefs: Preferences, km: float | None) -> bool:
+    """A home-city job with no area named: fine for auto-pick when a known office is within commute
+    range, or when the candidate allows the city with no area (apply.auto_pick.city_without_area)."""
+    for area in prefs.location.near_home:
+        names = rules.CITY_NAMES.get(area.city, [area.city])
+        if not rules._mentions(job.location, names) or rules._mentions(job.location, area.reject_areas):
+            continue
+        if rules._mentions(job.location, rules.INDIAN_CITIES):
+            return False                # "Bengaluru / Pune": may be the other city
+        if km is not None and area.max_commute_km:
+            return km <= area.max_commute_km
+        return prefs.apply.auto_pick.city_without_area
+    return False
 
 
 def role_fit(job: Job, prefs: Preferences) -> tuple[float, str]:

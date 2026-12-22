@@ -14,7 +14,7 @@ from . import checks, company_site, copies, cvmatch, employers, extract, report,
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .collectors import ats, remote_boards
+from .collectors import ats, freehire, remote_boards
 from .config import (ROOT, Candidate, ConfigError, Settings, in_onedrive,
                      load_active_candidates, load_candidate, load_settings, open_todos)
 from .web import Blocked, Web
@@ -225,11 +225,14 @@ def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
                    manual: list[str]) -> list[list[ats.Job]]:
     """Jobs from the remote-only boards switched on in settings, shared by all candidates."""
     titles = [t for c in candidates for role in c.prefs.roles.values() for t in role.titles]
+    cities = sorted({n.city.title() for c in candidates for n in c.prefs.location.near_home})
     readers = {"himalayas": lambda: remote_boards.himalayas(web, titles),
                "weworkremotely": lambda: remote_boards.weworkremotely(web),
                "remoteok": lambda: remote_boards.remoteok(web),
                "jobicy": lambda: remote_boards.jobicy(web),
-               "workingnomads": lambda: remote_boards.workingnomads(web)}
+               "workingnomads": lambda: remote_boards.workingnomads(web),
+               # freehire allows 300 searches a minute: a short gap is still polite (22 Dec 2026)
+               "freehire": lambda: freehire.search(Web((1, 3)), titles, cities, days=max(_settings_days, 3))}
     out = []
     for name, read in readers.items():
         if not settings.sources.get(name):
@@ -240,8 +243,9 @@ def _remote_boards(settings: Settings, web: Web, candidates: list[Candidate],
             manual.append(f"{name}: could not read ({type(e).__name__}: {str(e).splitlines()[0][:100]})")
             sources.note(name, sources.FAILED, f"could not read ({type(e).__name__})")
             continue
-        sources.note(name, sources.OK if jobs else sources.PARTIAL, f"{len(jobs)} remote jobs")
-        print(f"  {name}: {len(jobs)} remote jobs ({skipped} skipped: other countries only)", flush=True)
+        kind = "jobs (home cities or remote from India)" if name == "freehire" else "remote jobs"
+        sources.note(name, sources.OK if jobs else sources.PARTIAL, f"{len(jobs)} {kind}")
+        print(f"  {name}: {len(jobs)} {kind} ({skipped} skipped: other countries only)", flush=True)
         out.append(jobs)
     return out
 
@@ -356,7 +360,7 @@ def _company_postings(settings: Settings, web: Web, jobs: list[ats.Job]) -> None
 
 
 def _saved_pool(settings: Settings, candidates: list[Candidate], cache: dict) -> list[tuple]:
-    """(company, title, link, ad text) for every saved job from a source other than Glassdoor/Indeed."""
+    """(company, title, link, ad text) for every saved job from a source whose ad can be read."""
     pool = []
     for c in candidates:
         folder = settings.output(c.id)
@@ -365,13 +369,14 @@ def _saved_pool(settings: Settings, candidates: list[Candidate], cache: dict) ->
                 continue
             with p.open(encoding="utf-8-sig", newline="") as f:
                 pool += [(r["company"], r["title"], r["url"], cache.get(r["url"], ""))
-                         for r in csv.DictReader(f) if r.get("url") and r.get("source") not in copies.BLOCKED]
+                         for r in csv.DictReader(f) if r.get("url") and r.get("source") not in copies.NO_AD]
     return pool
 
 
 def _copies(settings: Settings, web: Web | None, candidates: list[Candidate], jobs: list[ats.Job]) -> None:
-    """Glassdoor/Indeed jobs (no readable ad): the same job from another source or DATA/second_links.csv."""
-    blocked = [j for j in jobs if j.source in copies.BLOCKED]
+    """Glassdoor/Indeed/LinkedIn jobs (no readable ad): the same job from another source, DATA/second_links.csv
+    or freehire."""
+    blocked = [j for j in jobs if j.source in copies.NO_AD]
     if not blocked:
         return
     db = _ad_cache(settings)
@@ -381,7 +386,7 @@ def _copies(settings: Settings, web: Web | None, candidates: list[Candidate], jo
                                                    IndexError, TypeError, ValueError))
         cache = dict(db.execute("SELECT url, text FROM ad"))
         pool = _saved_pool(settings, candidates, cache) + [
-            (j.company, j.title, j.url, j.description) for j in jobs if j.source not in copies.BLOCKED]
+            (j.company, j.title, j.url, j.description) for j in jobs if j.source not in copies.NO_AD]
         copies.attach(blocked, pool, ROOT)                  # twins first: no search needed for those
         if web is not None:
             copies.look_up(web, db, ROOT, blocked, errors=(Blocked, httpx.HTTPError, KeyError, ValueError))
@@ -392,8 +397,8 @@ def _copies(settings: Settings, web: Web | None, candidates: list[Candidate], jo
         if len(j.description or "") < 600 and len(cache.get(j.url, "")) >= 600:
             j.description = cache[j.url]
     n = copies.attach(blocked, pool, ROOT)
-    print(f"  Glassdoor/Indeed jobs: {n} of {len(blocked)} found somewhere readable", flush=True)
-    sources.note("second links", sources.OK, f"{n} of {len(blocked)} Glassdoor/Indeed jobs found on another site")
+    print(f"  Glassdoor/Indeed/LinkedIn jobs: {n} of {len(blocked)} found somewhere readable", flush=True)
+    sources.note("second links", sources.OK, f"{n} of {len(blocked)} Glassdoor/Indeed/LinkedIn jobs found on another site")
 
 
 def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
@@ -407,9 +412,10 @@ def _keep_ad_texts(settings: Settings, jobs: list[ats.Job]) -> None:
 
 
 def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
-    """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day at most).
+    """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day a site at most).
 
-    trial: the page shows "would auto-apply", nothing is sent. on: the 7 pm run applies to them.
+    trial: the page shows "would auto-apply", nothing is sent. on: the apply run after the 8 am search
+    (and the 7 pm one) applies to them.
     Jobs already applied to or handled before are not picked again.
     """
     rule = c.prefs.apply.auto_pick
@@ -417,11 +423,22 @@ def _auto_pick(settings: Settings, c: Candidate, keep: list[dict]) -> None:
         return
     from .apply_jobs import log_path, read_log
     seen = {r["url"] for r in read_log(log_path(settings, c.id))}
-    picks = [r for r in keep if r["_pick_ok"] and r["url"] not in seen][:rule.per_day]
+    picks = _per_site([r for r in keep if r["_pick_ok"] and r["url"] not in seen], rule.per_day)
     for r in picks:
         r["auto_pick"] = rule.mode
     if picks:
         print(f"  auto-pick ({rule.mode}): " + "; ".join(f"{r['score']} {r['title']} | {r['company']}" for r in picks))
+
+
+def _per_site(rows: list[dict], per_day: int) -> list[dict]:
+    """The first per_day rows of each site (rows are best score first)."""
+    count: dict[str, int] = {}
+    out = []
+    for r in rows:
+        if count.get(r["source"], 0) < per_day:
+            count[r["source"]] = count.get(r["source"], 0) + 1
+            out.append(r)
+    return out
 
 
 def _merge_with_today(folder, keep: list[dict], drop: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -517,7 +534,7 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
                         posted_at=None, apply_url=r.get("apply_url", ""))
             j.apply_how, j.rating, j.rating_url = r.get("apply_how", ""), r.get("rating", ""), r.get("rating_url", "")
             j.also_url, j.also_where = r.get("also_url", ""), r.get("also_where", "")
-            if j.source in copies.BLOCKED:
+            if j.source in copies.NO_AD:
                 copies.attach([j], pool, ROOT)
             if m := re.match(r"(\d+)(?:-(\d+))?", r.get("experience", "")):
                 j.experience = f"{m[1]}{'-' + m[2] if m[2] else '+'} years experience"
@@ -530,7 +547,7 @@ def recheck_saved(settings: Settings, c: Candidate) -> tuple[int, int]:
             row = _row(settings, c, j, v, r.get("date_found") or day)
             row.update({k: r[k] for k in ("status", "applied_on", "notes", "rating_count") if r.get(k)})
             row["reason"] = "; ".join([p for p in row["reason"].split("; ") if p.strip()] + [f"re-checked {date.today().isoformat()}"])
-            if r.get("auto_pick") and not score.auto_pick_ok(j, v, c.prefs):
+            if r.get("auto_pick") and row["_pick_ok"]:
                 row["auto_pick"] = r["auto_pick"]
             if v.dropped:
                 newly += not was_dropped
@@ -548,19 +565,21 @@ def _row(settings: Settings, c: Candidate, j: ats.Job, v, found_on: str) -> dict
     """One job as a CSV row."""
     from . import distance
     tier_place = {t.tier for t in c.prefs.companies.preference_tiers if t.countries}
+    km = distance.for_job(j, c, v.location_bucket)
+    road = float(m[1]) if (m := re.match(r"~?(\d+(?:\.\d+)?) km", km)) else None
     return {"date_found": found_on, "score": v.score, "title": j.title,
             "company": j.company, "company_country": j.company_country,
             "employer_tier": v.employer_tier, "matched_good_to_have": ", ".join(v.matched),
             "location": j.location, "location_bucket": v.location_bucket, "source": j.source,
             "url": j.url, "apply_how": j.apply_how, "rating": j.rating, "rating_count": j.rating_count or "",
             "rating_url": j.rating_url, "auto_pick": "",
-            "_pick_ok": not score.auto_pick_ok(j, v, c.prefs), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
+            "_pick_ok": not score.auto_pick_ok(j, v, c.prefs, road), "cv_variant": v.cv_variant, "cv_match": v.cv_match,
             "cv_has": v.cv_has, "cv_missing": v.cv_missing, "reason": v.reason, "status": "New",
             "experience": score.experience_text(j), "pay": _pay(settings, j, v),
             "pay_lpa": _pay_lpa(settings, j, v),
             "perks": ", ".join(extract.perks(j.description)),
             "skills": v.skills, "matches": v.matches, "gaps": v.gaps, "level": v.level,
-            "distance": distance.for_job(j, c, v.location_bucket),
+            "distance": km,
             # 18 Dec 2026: a Gulf-HQ employer's remote job is shown green on the page.
             "highlight": "gulf remote" if v.employer_tier in tier_place and v.location_bucket == "remote" else "",
             "apply_url": j.apply_url or company_site.from_ad(j.description)[0],
@@ -620,9 +639,11 @@ def _deliver(settings: Settings, c: Candidate, jobs: list[ats.Job]) -> None:
     folder = settings.output(c.id)
     folder.mkdir(parents=True, exist_ok=True)
     keep, drop = _merge_with_today(folder, keep, drop)
-    # Several runs in a day: per_day counts the whole day, best scores first (keep is sorted).
-    for n, r in enumerate([r for r in keep if r.get("auto_pick")]):
-        if n >= c.prefs.apply.auto_pick.per_day:
+    # Several runs in a day: per_day (per site) counts the whole day, best scores first (keep is sorted).
+    tagged = [r for r in keep if r.get("auto_pick")]
+    still = {id(r) for r in _per_site(tagged, c.prefs.apply.auto_pick.per_day)}
+    for r in tagged:
+        if id(r) not in still:
             r["auto_pick"] = ""
     for name, content in (("jobs", keep), ("dropped", drop)):
         path = folder / f"{name}_{date.today().isoformat()}.csv"
@@ -838,7 +859,7 @@ def main() -> int:
                     db.close()
                 print(f"{n} ads read from the copies in DATA/{copies.FILE}")
                 for c in chosen:
-                    saved = [r for r in report.load_rows(settings.output(c.id)) if r.get("source") in copies.BLOCKED
+                    saved = [r for r in report.load_rows(settings.output(c.id)) if r.get("source") in copies.NO_AD
                              and not r["dropped"]]      # a dropped title is not worth a search
                     jobs = [ats.Job(source=r["source"], external_id=r["url"], title=r["title"], company=r["company"],
                                     company_country="", location=r["location"], url=r["url"],
@@ -849,7 +870,7 @@ def main() -> int:
                                                errors=(Blocked, httpx.HTTPError, KeyError, ValueError))
                     finally:
                         db.close()
-                    print(f"{c.id}: {found} of {len(jobs)} Glassdoor/Indeed jobs read from freehire")
+                    print(f"{c.id}: {found} of {len(jobs)} Glassdoor/Indeed/LinkedIn jobs read from freehire")
                 for c in chosen:
                     n, d = recheck_saved(settings, c)
                     print(f"{c.id}: {n} saved jobs scored again, {d} newly dropped; page: {report.write(settings, c)}")

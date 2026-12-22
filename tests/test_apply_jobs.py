@@ -113,3 +113,29 @@ def test_apply_list_needs_the_page_key(tmp_path):
     (tmp_path / "apply_list_X_1.json").write_text(json.dumps(good), encoding="utf-8")
     assert len(a.apply_list("X", tmp_path, key="k1")[1]) == 1
     assert a.apply_list("X", tmp_path, key="other")[1] == []
+
+
+def test_auto_pick_place_without_area():
+    """22 Dec 2026: 'Bengaluru' with no area passes when a known office is within commute range,
+    or when the candidate allows the city with no area; never 'Bengaluru / Pune'."""
+    from jobhunter import score
+    from test_collect import PREFS, job
+    prefs = PREFS.model_copy(deep=True)
+    prefs.apply.auto_pick.min_score, prefs.apply.auto_pick.min_cv_match = 60, 50
+    prefs.location.near_home[0].max_commute_km = 15
+    j = job(title="Engineering Manager", location="Bengaluru")
+    j.source, j.apply_how = "naukri", "one-click"
+    v = score.Verdict(score=70, top_title=True, cv_share=0.8, location_bucket="check location")
+    assert score.auto_pick_ok(j, v, prefs) == "place not confirmed"
+    assert score.auto_pick_ok(j, v, prefs, km=9) == ""
+    assert score.auto_pick_ok(j, v, prefs, km=21) == "place not confirmed"
+    prefs.apply.auto_pick.city_without_area = True
+    assert score.auto_pick_ok(j, v, prefs) == ""
+    j.location = "Bengaluru, Pune"
+    assert score.auto_pick_ok(j, v, prefs) == "place not confirmed"
+
+
+def test_auto_pick_counts_per_site():
+    from jobhunter.__main__ import _per_site
+    rows = [{"source": s, "n": i} for i, s in enumerate(["naukri", "naukri", "hirist", "naukri", "iimjobs", "hirist"])]
+    assert [r["n"] for r in _per_site(rows, 2)] == [0, 1, 2, 4, 5]

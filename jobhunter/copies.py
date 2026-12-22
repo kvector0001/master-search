@@ -1,4 +1,6 @@
-"""The same job somewhere readable, for jobs from boards that block bots (Glassdoor, Indeed).
+"""The same job somewhere readable, for jobs whose ad the tool cannot read: boards that block bots
+(Glassdoor, Indeed) and, since 22 Dec 2026, boards the tool must not open (LinkedIn, Instahyre),
+whose jobs come only from alert emails.
 
 Their alert emails give only title, company and place, and their pages cannot be opened by a
 script, so the job cannot be scored on skills. Two ways to a full ad (21 Dec 2026):
@@ -25,6 +27,7 @@ from .company_site import same_title
 from .config import TargetCompany
 
 BLOCKED = {"glassdoor", "indeed"}          # boards a script cannot open
+NO_AD = BLOCKED | {"linkedin", "instahyre"}  # jobs known from alert emails only: look for a copy
 FILE = "second_links.csv"                  # in DATA\ (git-ignored)
 FREEHIRE = "https://freehire.me/api/v1/agent/jobs/search"
 RETRY_DAYS = 7
@@ -126,7 +129,7 @@ def attach(jobs: list, pool: list[tuple[str, str, str, str]], root: Path) -> int
         by_firm.setdefault(firm(company), []).append((title, url, text))
     n = 0
     for j in jobs:
-        if j.source not in BLOCKED:
+        if j.source not in NO_AD:
             continue
         row = links.get(j.url)
         if row and row["also_url"]:
@@ -158,7 +161,7 @@ def _freehire(web, company: str, title: str) -> tuple[str, str, str]:
 
 
 def look_up(web, db: sqlite3.Connection, root: Path, jobs: list, errors=(Exception,)) -> int:
-    """Blocked-board jobs with no copy yet: search freehire once (again after RETRY_DAYS). The ad
+    """Jobs with no readable ad and no copy yet: search freehire once (again after RETRY_DAYS). The ad
     goes to the ad cache under the blocked board's link; the copy's link to second_links.csv."""
     rows = load(root)
     by_url = {r["job_url"]: r for r in rows}
@@ -166,7 +169,7 @@ def look_up(web, db: sqlite3.Connection, root: Path, jobs: list, errors=(Excepti
     stale = (date.today() - timedelta(days=RETRY_DAYS)).isoformat()
     found = 0
     for j in jobs:
-        if j.source not in BLOCKED or j.url in have or len(j.description or "") >= 600:
+        if j.source not in NO_AD or j.url in have or len(j.description or "") >= 600:
             continue
         r = by_url.get(j.url)
         if r and (r["careers_url"] or r["checked_on"] >= stale):

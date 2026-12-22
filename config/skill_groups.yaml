@@ -28,6 +28,14 @@ regulated banking:
   kind: industry
   words: [banking, bank, banks, financial services, "=BFSI", fintech, financial institution,
           capital markets, investment banking, core banking, digital banking, lending]
+core banking platforms:              # 22 Dec 2026 ("core banking" also counts for regulated banking)
+  kind: domain
+  words: [core banking, core banking system, core banking systems, core banking platform, Finacle, "=T24",
+          Temenos, Flexcube, Oracle FLEXCUBE, "=BaNCS", Mambu, Thought Machine]
+open banking and bian:               # 22 Dec 2026
+  kind: domain
+  words: ["=BIAN", open banking, open finance, "=PSD2", account aggregator, account aggregators,
+          banking industry architecture network]
 
 solution architecture:
   words: [solution architecture, solutions architecture, technical architecture, software architecture,
@@ -44,6 +52,13 @@ cloud migration and modernization:
           monolith to microservices, technical debt, tech debt]
 java and spring boot:
   words: [Java, Core Java, Spring Boot, Spring, Spring WebFlux, Spring Cloud, "=J2EE", Java EE, Hibernate, "=JVM"]
+domain-driven design and event-driven architecture:   # 22 Dec 2026 ("event-driven" also counts for microservices)
+  words: [domain-driven design, domain driven design, "=DDD", bounded context, bounded contexts, event sourcing,
+          "=CQRS", saga pattern, sagas, event-driven architecture, event-driven design, event storming,
+          event-storming, hexagonal architecture]
+workflow orchestration:              # 22 Dec 2026: durable workflow engines
+  words: ["=Temporal", Temporal.io, durable execution, workflow engine, workflow engines, workflow orchestration,
+          Camunda, Zeebe, "=jBPM", "=BPMN", Netflix Conductor, Cadence workflow, Step Functions]
 microservices:
   words: [microservices, micro-services, micro services, distributed systems, event-driven, reactive,
           REST APIs, RESTful, API development, service-oriented, high-scale, scalable systems, API design,

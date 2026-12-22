@@ -280,7 +280,10 @@ class AutoPick(Strict):
     mode: Literal["off", "trial", "on"] = "off"
     min_score: int = Field(default=60, ge=0, le=100)
     min_cv_match: int = Field(default=50, ge=0, le=100)     # percent
-    per_day: int = Field(default=5, ge=0, le=15)
+    per_day: int = Field(default=5, ge=0, le=15)            # per site (Naukri, iimjobs, Hirist), 22 Dec 2026
+    # A job in a home city whose ad names no area ("Bengaluru") has an unconfirmed place. false: never
+    # auto-picked unless a known office is within max_commute_km; true: auto-picked too (22 Dec 2026).
+    city_without_area: bool = False
 
 
 class Apply(Strict):

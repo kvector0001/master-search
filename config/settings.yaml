@@ -26,6 +26,7 @@ sources:
   remoteok: true                  # remote-only board, public JSON feed, credit + link back (added 20 Dec 2026)
   jobicy: true                    # remote-only board, public JSON feed, credit + link back (added 20 Dec 2026)
   workingnomads: true             # remote-only board, public JSON feed (added 20 Dec 2026)
+  freehire: true                  # job aggregator, public JSON API, full ads, no key, personal use (added 22 Dec 2026)
 
 rate_limits:
   page_delay_seconds: [4, 9]      # random delay range between page loads
