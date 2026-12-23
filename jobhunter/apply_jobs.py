@@ -346,6 +346,8 @@ def _chat(page, site: Site, prefs, mode: str, site_name: str, max_q: int = 12) -
             break
         question, options = _chat_state(page)
         reply = answers.answer(question, options, prefs)
+        if reply is None:      # 23 Dec 2026 (user): skip a question it cannot answer when skipping is offered
+            reply = next((o for o in options if re.fullmatch(r"\s*skip( this question)?\s*", o, re.I)), None)
         if reply is None:
             done = "; ".join(said)
             return NEEDS_INPUT, (f"recruiter questions: could not answer \"{question[:90]}\""
