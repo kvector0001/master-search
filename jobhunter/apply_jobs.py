@@ -157,7 +157,8 @@ def _retry(row: dict, answering: str) -> bool:
     """A Naukri questions job the bot may take again now that it answers questions (23 Dec 2026)."""
     d = row.get("detail") or ""
     return row["status"] == NEEDS_INPUT and (row.get("site") or "naukri") == "naukri" and (
-        answering != "off" and d.startswith("recruiter questions: open the job")
+        answering != "off" and d.startswith(("recruiter questions: open the job",
+                                             "answered 0 recruiter question"))   # 23 Dec 7 pm: chat not seen
         or answering == "on" and "(check only" in d)
 
 
@@ -338,7 +339,8 @@ def _chat(page, site: Site, prefs, mode: str, site_name: str, max_q: int = 12) -
     """Answer the recruiter's questions from the preferences; (status, detail) for the log."""
     said: list[str] = []
     for _ in range(max_q):
-        if not page.locator(CHAT).count() or not page.locator(CHAT).first.is_visible():
+        # The chat's outer box has no size of its own: look for its messages instead.
+        if not page.locator(f"{CHAT} li.botItem .botMsg").count():
             break
         if DONE.search(page.inner_text("body")[:20000]):
             break
