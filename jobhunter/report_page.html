@@ -258,6 +258,7 @@ const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['saved', 'Bookmar
                ['bot', 'Bot applies', 'scheduled, and what the bot did'], ['new', 'New today', 'found in the latest run'],
                ['Applied', 'Applied', 'by the bot or by you'], ['top', '⚠ 85+ not applied', 'best matches still open'],
                ['needs', '⚠ Bot could not apply', 'apply these yourself'],
+               ['easy', '⚡ Easy apply, still open', 'Naukri, iimjobs, Hirist: not applied yet'],
                ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
 const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
@@ -283,7 +284,7 @@ $('lede').textContent = D.rows.length
 })();
 
 function counts() {
-  const c = {todo: 0, saved: 0, bot: 0, new: 0, Applied: 0, top: 0, needs: 0, Skip: 0, dropped: 0};
+  const c = {todo: 0, saved: 0, bot: 0, new: 0, Applied: 0, top: 0, needs: 0, easy: 0, Skip: 0, dropped: 0};
   for (const r of D.rows) {
     if ((marks[r.url] || {}).saved) c.saved++;
     if (botTracked(r)) c.bot++;
@@ -291,6 +292,7 @@ function counts() {
     const s = st(r);
     if (topOpen(r)) c.top++;
     if (botFailed(r)) c.needs++;
+    if (easyOpen(r)) c.easy++;
     if (s) c[s]++; else if (!r.gone) c.todo++;
     if (!s && r.date_found === D.latest) c.new++;
   }
@@ -551,6 +553,7 @@ function visible() {
     const s = st(r);
     if (view === 'top' && !topOpen(r)) return false;
     if (view === 'needs' && !botFailed(r)) return false;
+    if (view === 'easy' && !easyOpen(r)) return false;
     if ((view === 'todo' || view === 'new') && r.gone) return false;
     if (view === 'todo' && s) return false;
     if (view === 'new' && (s || r.date_found !== D.latest)) return false;
@@ -573,6 +576,9 @@ const TOP = 85;
 function applied(r) { return st(r) === 'Applied' || r.tool_status === 'Applied'; }
 function topOpen(r) { return !r.dropped && (+r.score || 0) >= TOP && !applied(r) && st(r) !== 'Skip'; }
 function botFailed(r) { return !r.dropped && !!r.tool_status && r.tool_status !== 'Applied' && !applied(r) && st(r) !== 'Skip'; }
+// 23 Dec 2026: jobs on a bot site that take the application there (1-click or recruiter questions),
+// not applied, not skipped, still up: tried by the bot and stuck, or not tried yet.
+function easyOpen(r) { return botCan(r) && !applied(r) && st(r) !== 'Skip' && !r.gone; }
 function byHand(r) { return r.tool_status === 'Applied' && /already applied|applied by you/i.test(r.tool_detail || ''); }
 function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status && ((m.naukri && !m.veto) || (r.auto_pick === 'on' && !m.veto)); }
 function botTracked(r) { return botScheduled(r) || !!r.tool_status; }
