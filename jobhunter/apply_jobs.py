@@ -9,7 +9,9 @@ getting round their bot checks, so this opens only the picked jobs and never wor
 
 Version 1 applies only where the site takes the application in one click. A job with recruiter
 questions or one that sends you to the company site is marked "Needs input" for the person to
-finish; the question page is saved to logs/ so a later version can answer from the preferences.
+finish; the question page is saved to logs/. Since 23 Dec 2026 (D3 revised) Naukri's apply chat can be
+answered from the preferences (`apply.answer_questions`, answers.py): fixed facts only, stopping at the
+first question it cannot answer; "check" logs the answers it would give and sends nothing.
 Each job is applied to at most once: applied.csv in the candidate's output folder is the record.
 Claude does not run this (Naukri's robots.txt bars AI agents): Task Scheduler or the person does.
 """
@@ -25,7 +27,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .collectors.naukri import _wall as _naukri_wall
-from . import signin
+from . import answers, signin
 from .config import Candidate, Settings
 
 GAP_SECONDS = (60, 180)
@@ -151,12 +153,24 @@ def write_log(path: Path, rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def to_do(picks: list[Pick], log: list[dict], cap: int, today: str, sites: list[str]) -> list[Pick]:
+def _retry(row: dict, answering: str) -> bool:
+    """A Naukri questions job the bot may take again now that it answers questions (23 Dec 2026)."""
+    d = row.get("detail") or ""
+    return row["status"] == NEEDS_INPUT and (row.get("site") or "naukri") == "naukri" and (
+        answering != "off" and d.startswith("recruiter questions: open the job")
+        or answering == "on" and "(check only" in d)
+
+
+def to_do(picks: list[Pick], log: list[dict], cap: int, today: str, sites: list[str],
+          answering: str = "off") -> list[Pick]:
     """Picks not yet applied to, on allowed sites, within what is left of each site's cap today.
 
-    Needs-input jobs are not retried: the person finishes them by hand.
+    Needs-input jobs are not retried (the person finishes them by hand), except recruiter-question
+    jobs once the bot answers questions: once in check mode, once more when it is switched on.
     """
-    done = {r["url"] for r in log if r["status"] in (APPLIED, NEEDS_INPUT)}
+    last = {r["url"]: r for r in log}
+    done = {u for u, r in last.items() if r["status"] in (APPLIED, NEEDS_INPUT) and not _retry(r, answering)}
+    done |= {r["url"] for r in log if r["status"] == APPLIED}
     # Only applications actually sent count: "already applied on Naukri" rows (detail set) do not.
     used = {s: sum(1 for r in log if r["status"] == APPLIED and not r.get("detail") and r["on"] == today
                    and (r["site"] or "naukri") == s) for s in SITES}
@@ -209,7 +223,7 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
     path = log_path(settings, c.id)
     log = read_log(path)
     cap = c.prefs.apply.daily_apply_cap
-    todo = to_do(picks, log, cap, today, sites)
+    todo = to_do(picks, log, cap, today, sites, c.prefs.apply.answer_questions)
     print(f"{c.id}: {mine} picked by you{f' in {source.name}' if source else ''}, "
           f"{len(picks) - mine} auto-picked, {len(todo)} to do now on "
           f"{', '.join(sites) or 'no site'} (cap {cap} a day per site)"
@@ -266,6 +280,10 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
                     status, detail = outcome(pick.site, button, after)
                 except PlaywrightError as e:
                     status, detail = NEEDS_INPUT, f"page error, check by hand ({str(e).splitlines()[0][:80]})"
+                mode = c.prefs.apply.answer_questions
+                if (status == NEEDS_INPUT and "questions" in detail and pick.site == "naukri"
+                        and mode != "off" and not clicked_wall):
+                    status, detail = _chat(page, site, c.prefs, mode, pick.site)
                 if clicked_wall:
                     status, detail = NEEDS_INPUT, f"clicked Apply, then a sign-in or check page: check by hand"
                     stopped = f"{pick.site}: {clicked_wall}"
@@ -301,6 +319,59 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
               f"repeats, open the site in the profile by hand (python -m jobhunter login {c.id} <site>).")
     print(f"{c.id}: {applied} applied now. Record: {path}")
     return applied
+
+
+CHAT = "._chatBotContainer"
+DONE = re.compile(r"successfully applied|you have applied|application (has been )?(sent|submitted)|"
+                  r"applied successfully", re.I)
+
+
+def _chat_state(page) -> tuple[str, list[str]]:
+    """The newest bot message on Naukri's apply chat and the option labels under it, if any."""
+    msgs = page.locator(f"{CHAT} li.botItem .botMsg")
+    last = msgs.nth(msgs.count() - 1).inner_text().strip() if msgs.count() else ""
+    labels = page.locator(f"{CHAT} .singleselect-radiobutton-container label, {CHAT} .multicheckboxes-container label")
+    return last, [labels.nth(i).inner_text().strip() for i in range(labels.count())]
+
+
+def _chat(page, site: Site, prefs, mode: str, site_name: str, max_q: int = 12) -> tuple[str, str]:
+    """Answer the recruiter's questions from the preferences; (status, detail) for the log."""
+    said: list[str] = []
+    for _ in range(max_q):
+        if not page.locator(CHAT).count() or not page.locator(CHAT).first.is_visible():
+            break
+        if DONE.search(page.inner_text("body")[:20000]):
+            break
+        question, options = _chat_state(page)
+        reply = answers.answer(question, options, prefs)
+        if reply is None:
+            done = "; ".join(said)
+            return NEEDS_INPUT, (f"recruiter questions: could not answer \"{question[:90]}\""
+                                 f"{f' (answered: {done[:150]})' if done else ''}: finish by hand")
+        said.append(f"{question[:60]} -> {reply}")
+        if mode == "check":
+            return NEEDS_INPUT, f"recruiter questions (check only, nothing sent): would answer {said[-1]}"
+        if options:
+            page.locator(f"{CHAT} label").filter(has_text=re.compile(rf"^\s*{re.escape(reply)}\s*$")).first.click()
+        else:
+            box = page.locator(f"{CHAT} .textArea[contenteditable=true]").first
+            box.click()
+            page.keyboard.type(reply, delay=random.randint(60, 140))
+        page.wait_for_timeout(random.randint(700, 1500))
+        page.locator(f"{CHAT} .sendMsg").first.click()
+        page.wait_for_timeout(random.randint(2500, 4000))
+        if _chat_state(page)[0] == question:          # the chat did not move on: leave it to the person
+            return NEEDS_INPUT, f"recruiter questions: the chat did not take \"{reply}\" for \"{question[:80]}\""
+    print("    answered: " + " | ".join(said))
+    page.wait_for_timeout(3000)
+    after = page.inner_text("body")[:20000]
+    now, _ = _button(page, site)
+    if re.search(site.applied, now, re.I):
+        after += "\napplied successfully"
+    status, detail = outcome(site_name, "Apply", after)
+    if status == APPLIED:
+        return APPLIED, ""
+    return NEEDS_INPUT, f"answered {len(said)} recruiter question(s) but could not confirm: open the job and check"
 
 
 def _button(page, site: Site, wait_ms: int = 0):

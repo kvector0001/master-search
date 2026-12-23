@@ -296,6 +296,10 @@ class Apply(Strict):
     daily_apply_cap: int = Field(ge=0, le=15)   # D3: never more than 15 a day
     min_score_to_list: int = Field(ge=0, le=100)
     cover_note: bool = False
+    # Recruiter questions on Naukri's apply chat (23 Dec 2026, D3 revised): off = leave them to the
+    # person; check = read the first question and log the answer it would give, send nothing;
+    # on = answer fixed facts from the preferences (answers.py), stop at the first it cannot answer.
+    answer_questions: Literal["off", "check", "on"] = "off"
 
     @field_validator("auto_apply_on")
     @classmethod
@@ -349,6 +353,8 @@ class Preferences(Strict):
     compensation: Compensation
     apply: Apply
     screening_answers: dict[str, str | None] = {}
+    # Years in a skill, for "how many years of experience in X" (skill group name or a word; None = ask me)
+    skill_years: dict[str, float | None] = {}
     # Scoring 3: rating -> skill groups from config/skill_groups.yaml. 5 owns it ... 1 barely,
     # -1 does not do it (a job built on it is dropped). Groups not listed count as unknown.
     skills: dict[int, list[str]] = {}
