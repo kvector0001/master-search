@@ -26,6 +26,7 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .stat{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg);cursor:pointer;text-align:left}
 .stat:hover{border-color:var(--acc)}.stat b{display:block;font-size:22px;line-height:1.2}.stat span{color:var(--mute);font-size:12.5px}
 .stat.on{border-color:var(--acc);background:var(--accbg)}
+.pwarn{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#fff4e5;color:#8a4b00;border:1px solid #ffc078;font-weight:600;cursor:pointer}
 .prog{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 14px}
 .prog summary{cursor:pointer;font-weight:600;font-size:14px}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0 6px}
@@ -255,7 +256,9 @@ const placeOf = r => r.location_bucket === 'check location' && /\b(remote|anywhe
 const isRemote = r => /^remote/.test(placeOf(r) || '');
 const VIEWS = [['todo', 'To review', 'jobs waiting for you'], ['saved', 'Bookmarked', 'your quick picks'],
                ['bot', 'Bot applies', 'scheduled, and what the bot did'], ['new', 'New today', 'found in the latest run'],
-               ['Applied', 'Applied', 'marked applied'], ['history', 'History', 'applied, or might be closed'], ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
+               ['Applied', 'Applied', 'by the bot or by you'], ['top', '⚠ 85+ not applied', 'best matches still open'],
+               ['needs', '⚠ Bot could not apply', 'apply these yourself'],
+               ['Skip', 'Skipped', 'not for you'], ['dropped', 'Dropped by rules', 'filtered out, check if unsure']];
 let view = 'todo';
 const facets = {place: new Set(), cv: new Set(), company: new Set(), source: new Set(), why: new Set()};
 const dropWhy = r => !r.dropped ? '' : ((r.reason || '').split('; ')[0].replace(/^-?DROPPED:\s*/, '')
@@ -280,13 +283,14 @@ $('lede').textContent = D.rows.length
 })();
 
 function counts() {
-  const c = {todo: 0, saved: 0, bot: 0, new: 0, Applied: 0, history: 0, Skip: 0, dropped: 0};
+  const c = {todo: 0, saved: 0, bot: 0, new: 0, Applied: 0, top: 0, needs: 0, Skip: 0, dropped: 0};
   for (const r of D.rows) {
     if ((marks[r.url] || {}).saved) c.saved++;
     if (botTracked(r)) c.bot++;
     if (r.dropped) { c.dropped++; continue; }
     const s = st(r);
-    if (s === 'Applied' || r.gone) c.history++;
+    if (topOpen(r)) c.top++;
+    if (botFailed(r)) c.needs++;
     if (s) c[s]++; else if (!r.gone) c.todo++;
     if (!s && r.date_found === D.latest) c.new++;
   }
@@ -304,14 +308,23 @@ function progress() {
   const rest = L.filter(r => !st(r) && !r.tool_status && !botScheduled(r));
   const fresh = rest.filter(r => !r.gone), closed = rest.length - fresh.length;
   const applied = botDone.length + you.length;
-  const cell = (cls, n, k, d) => { const c = el('div', 'pcell ' + cls); c.append(el('b', '', n), el('div', 'k', k)); if (d) c.append(el('div', 'd', d)); return c; };
+  const cell = (cls, n, k, d, go) => { const c = el('div', 'pcell ' + cls); c.append(el('b', '', n), el('div', 'k', k)); if (d) c.append(el('div', 'd', d));
+    if (go) { c.style.cursor = 'pointer'; c.title = 'Show these jobs'; c.onclick = () => { view = go; stats(); render(); $('list').scrollIntoView({behavior: 'smooth'}); }; }
+    return c; };
   const g = el('div', 'pgrid');
   g.append(
     cell('', D.rows.length, 'Found', `${D.rows.filter(r => r.date_found >= week).length} new this week · all days, right place`),
     cell('acc', L.length, 'Matched (listed, 50+)', `${L.filter(r => sc(r) >= 80).length} at 80+ · ${L.filter(r => sc(r) >= 70).length} at 70+ · ${L.filter(r => sc(r) >= 60).length} at 60+`),
-    cell('good', applied, 'Applied', `🤖 bot ${botDone.length} (${botAuto.length} auto-picked, ${botDone.length - botAuto.length} scheduled by you) · ✋ you ${you.length}`),
-    cell('warn', sched.length + needs.length, 'Waiting', `${sched.length} scheduled for the bot · ${needs.length} need your answers`),
+    cell('good', applied, 'Applied', `🤖 bot ${botDone.length} (${botAuto.length} auto-picked, ${botDone.length - botAuto.length} scheduled by you) · ✋ you ${you.length}`, 'Applied'),
+    cell('warn', sched.length + needs.length, 'Waiting', `${sched.length} scheduled for the bot · ${needs.length} the bot could not apply: click to see them`, 'needs'),
     cell('', rest.length + skip.length, 'The rest', `${fresh.length} not looked at yet · ${skip.length} skipped · ${closed} might be closed`));
+  const top = D.rows.filter(topOpen);
+  if (top.length) {
+    const w = el('div', 'pwarn', `⚠ ${top.length} job${top.length > 1 ? 's' : ''} scored ${TOP}+ ${top.length > 1 ? 'are' : 'is'} not applied yet` +
+      (top.some(botFailed) ? ` (${top.filter(botFailed).length} the bot could not send)` : '') + '. Click to see them.');
+    w.onclick = () => { view = 'top'; stats(); render(); $('list').scrollIntoView({behavior: 'smooth'}); };
+    body.append(w);
+  }
   body.append(g);
   const by = {};
   for (const r of L) { const s = (by[r.source] ||= {n: 0, a: 0}); s.n++; if (st(r) === 'Applied' || r.tool_status === 'Applied') s.a++; }
@@ -536,8 +549,8 @@ function visible() {
     else if (view === 'bot') { if (!botTracked(r)) return false; }
     else if (view === 'dropped' ? !r.dropped : r.dropped) return false;
     const s = st(r);
-    // History: everything applied to, and listed jobs no longer found (might be closed).
-    if (view === 'history' && !(s === 'Applied' || r.gone)) return false;
+    if (view === 'top' && !topOpen(r)) return false;
+    if (view === 'needs' && !botFailed(r)) return false;
     if ((view === 'todo' || view === 'new') && r.gone) return false;
     if (view === 'todo' && s) return false;
     if (view === 'new' && (s || r.date_found !== D.latest)) return false;
@@ -555,6 +568,11 @@ function visible() {
 // The apply run (Naukri, iimjobs, Hirist) can send it: not a job that must be applied on the company site.
 // Bot tab: jobs scheduled for the bot (by you or auto-picked), and every job the bot has tried.
 // Applied before the bot got there (it found "Applied" on the site), or recorded as applied by the person.
+// 23 Dec 2026: the best matches (85+) not applied yet, checked every day; and jobs the bot tried but could not send.
+const TOP = 85;
+function applied(r) { return st(r) === 'Applied' || r.tool_status === 'Applied'; }
+function topOpen(r) { return !r.dropped && (+r.score || 0) >= TOP && !applied(r) && st(r) !== 'Skip'; }
+function botFailed(r) { return !r.dropped && !!r.tool_status && r.tool_status !== 'Applied' && !applied(r) && st(r) !== 'Skip'; }
 function byHand(r) { return r.tool_status === 'Applied' && /already applied|applied by you/i.test(r.tool_detail || ''); }
 function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status && ((m.naukri && !m.veto) || (r.auto_pick === 'on' && !m.veto)); }
 function botTracked(r) { return botScheduled(r) || !!r.tool_status; }

@@ -513,10 +513,7 @@ def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
 
 
 def _maybe_same(a: str, b: str) -> bool:
-    """For applying, err on the safe side: one title's words inside the other's is the same job
-    ('Senior Engineering Manager' on Hirist and '... - Billing Platform' on iimjobs)."""
-    wa, wb = copies.words(a), copies.words(b)
-    return len(wa & wb) >= 2 and (wa <= wb or wb <= wa or copies.twin(a, b))
+    return copies.same_job(a, b)
 
 
 def _per_site(rows: list[dict], per_day: int) -> list[dict]:

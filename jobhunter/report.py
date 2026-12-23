@@ -130,7 +130,41 @@ def write(settings: Settings, c: Candidate) -> Path:
     path = settings.output(c.id) / "jobs.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(build(settings, c), encoding="utf-8")
+    if top := top_not_applied(settings, c):
+        print(f"  ⚠ {c.id}: {len(top)} job(s) scored {TOP}+ not applied yet (as far as the tool knows): "
+              + "; ".join(f"{r['score']} {r['title']} | {r['company']}" for r in top[:5]) + (" ..." if len(top) > 5 else ""))
     return path
+
+
+def _same_as_applied(rows: list[dict], log) -> None:
+    """The same job on another site as one already applied to (same firm, overlapping title) shows
+    as applied too, so it is neither applied to again nor flagged as open (23 Dec 2026)."""
+    from . import copies
+    sent = [(copies.firm(d["company"]), d["title"], d) for d in log if d["status"] == "Applied"]
+    for r in rows:
+        if r.get("tool_status"):
+            continue
+        hit = next((d for f, t, d in sent if f == copies.firm(r["company"]) and copies.same_job(t, r["title"])), None)
+        if hit:
+            r["tool_status"], r["tool_on"] = "Applied", hit["on"]
+            r["tool_detail"] = f"already applied: same job on {hit['site'].title() or 'another site'}"
+
+
+TOP = 85    # 23 Dec 2026: the best matches are checked every day; one not applied yet is a warning
+
+
+def top_not_applied(settings: Settings, c: Candidate) -> list[dict]:
+    """Listed jobs scoring TOP+ with no 'Applied' in applied.csv (marks made only in a browser are not seen here)."""
+    from .apply_jobs import read_log
+    folder = settings.output(c.id)
+    done = {r["url"] for r in read_log(folder / "applied.csv") if r["status"] == "Applied"}
+    log = read_log(folder / "applied.csv")
+    rows = [r for r in load_rows(folder) if not r.get("dropped") and int(r["score"] or 0) >= TOP]
+    for r in rows:
+        if r["url"] in done:
+            r["tool_status"] = "Applied"
+    _same_as_applied(rows, log)
+    return [r for r in rows if r.get("tool_status") != "Applied"]
 
 
 def build(settings: Settings, c: Candidate, public: bool = False) -> str:
@@ -145,6 +179,7 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         if r["url"] in done:
             d = done[r["url"]]
             r["tool_status"], r["tool_on"], r["tool_detail"] = d["status"], d["on"], d["detail"]
+    _same_as_applied(rows, done.values())
     # freehire's own skills fit (fitcheck command, 22 Dec 2026): "75" or "50" = 75%+ / 50%+.
     fit_path = folder / "freehire_fit.csv"
     if fit_path.is_file():

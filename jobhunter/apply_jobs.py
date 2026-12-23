@@ -250,7 +250,7 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
                 site = SITES[pick.site]
                 after, clicked_wall = "", ""
                 try:
-                    button, control = _button(page, site)
+                    button, control = _button(page, site, wait_ms=10000)
                     if re.search(site.apply, button, re.I) and not re.search(site.applied + "|" + site.elsewhere,
                                                                              button, re.I) and not dry_run:
                         control.click(timeout=15000)
@@ -270,8 +270,9 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
                     status, detail = NEEDS_INPUT, f"clicked Apply, then a sign-in or check page: check by hand"
                     stopped = f"{pick.site}: {clicked_wall}"
                 blank = blank + 1 if "no apply button" in detail else 0
-                if status == NEEDS_INPUT and "questions" in detail:
-                    _save_page(settings, c.id, pick, page)
+                if status == NEEDS_INPUT and ("questions" in detail or "no apply button" in detail
+                                              or "could not confirm" in detail):
+                    _save_page(settings, c.id, pick, page)    # to see later why, without opening the site
                 print(f"  [{pick.site}] {status}: {pick.title} | {pick.company}{' - ' + detail if detail else ''}")
                 if status == WOULD_APPLY:
                     continue
@@ -302,17 +303,25 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
     return applied
 
 
-def _button(page, site: Site):
-    """(text, element) of the applied, apply-elsewhere or apply control; ('', None) when none."""
-    for pattern in (site.applied, site.elsewhere, site.apply):
-        for role in ("button", "link"):
-            b = page.get_by_role(role, name=re.compile(pattern, re.I))
-            if b.count():
-                first = b.first
-                text = (first.inner_text() or first.get_attribute("value")
-                        or first.get_attribute("aria-label") or "").strip()
-                return text, first
-    return "", None
+def _button(page, site: Site, wait_ms: int = 0):
+    """(text, element) of the applied, apply-elsewhere or apply control; ('', None) when none.
+
+    wait_ms: keep looking this long, for pages that draw the button late (23 Dec 2026: several
+    Naukri pages had no button 3 s after loading)."""
+    waited = 0
+    while True:
+        for pattern in (site.applied, site.elsewhere, site.apply):
+            for role in ("button", "link"):
+                b = page.get_by_role(role, name=re.compile(pattern, re.I))
+                if b.count():
+                    first = b.first
+                    text = (first.inner_text() or first.get_attribute("value")
+                            or first.get_attribute("aria-label") or "").strip()
+                    return text, first
+        if waited >= wait_ms:
+            return "", None
+        page.wait_for_timeout(1000)
+        waited += 1000
 
 
 def _save_page(settings: Settings, candidate_id: str, pick: Pick, page) -> None:

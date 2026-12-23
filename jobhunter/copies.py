@@ -52,6 +52,13 @@ def twin(a: str, b: str) -> bool:
     return len(wa & wb) >= 2 and len(wa ^ wb) <= 1
 
 
+def same_job(a: str, b: str) -> bool:
+    """For applying, err on the safe side: one title's words inside the other's is the same job
+    ('Senior Engineering Manager' on Hirist and '... - Billing Platform' on iimjobs). 23 Dec 2026."""
+    wa, wb = words(a), words(b)
+    return len(wa & wb) >= 2 and (wa <= wb or wb <= wa or twin(a, b))
+
+
 def load(root: Path) -> list[dict]:
     path = root / "DATA" / FILE
     if not path.is_file():
