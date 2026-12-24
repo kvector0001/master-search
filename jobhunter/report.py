@@ -188,6 +188,12 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         for r in rows:
             if r["url"] in fit:
                 r["fh_fit"], r["fh_url"] = fit[r["url"]]["fit_band"], fit[r["url"]]["freehire_url"]
+    # Preferred companies (24 Dec 2026): the watch list plus preferred_companies, matched by plain
+    # firm name ("Tata Communications Ltd" = "Tata Communications"), never by a part of a name.
+    pref = {_firm(n) for n in [t.company for t in c.watch_list] + list(getattr(c.prefs, "preferred_companies", []))}
+    for r in rows:
+        if _firm(r.get("company", "")) in pref:
+            r["pref"] = True
     data = {"candidate": c.id, "name": c.id.removesuffix("-MS"),   # PR, Vector: no real names on any page (22 Dec 2026)
             "built": datetime.now().strftime("%d %b %Y, %H:%M"),
             "latest": max((r["last_seen"] for r in rows), default=""), "rows": rows,
@@ -217,6 +223,11 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
     # "<" escaped so no job text can close the <script> tag.
     blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     return PAGE.replace("__TITLE__", f"Job shortlist - {c.id}").replace("__DATA__", blob)
+
+
+def _firm(name: str) -> str:
+    from .copies import firm
+    return firm(re.sub(r"\band\b|&", " ", name or "", flags=re.I))
 
 
 PAGE = (Path(__file__).parent / "report_page.html").read_text(encoding="utf-8")

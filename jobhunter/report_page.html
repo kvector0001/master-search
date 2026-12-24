@@ -139,7 +139,8 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="fgroup"><h4>Minimum score</h4><div class="range"><input type="range" id="min" min="0" max="100" step="5" value="0"><b id="minv">0</b></div></div>
     <div class="fgroup"><h4>Show</h4><select class="btn" id="when" style="width:100%;margin-bottom:6px"><option value="">Found: any run</option><option value="latest">New in the latest run</option><option value="last5">New in the last 5 runs</option><option value="older">Found before the last 5 runs</option></select>
       <label class="opt"><input type="checkbox" id="onlyauto"> Auto-picks only</label>
-      <label class="opt"><input type="checkbox" id="onlygulf"> Gulf-HQ remote only (green)</label></div>
+      <label class="opt"><input type="checkbox" id="onlygulf"> Gulf-HQ remote only (green)</label>
+      <label class="opt" title="24 Dec 2026: companies on your watch list and your preferred list"><input type="checkbox" id="onlypref"> ⭐ Preferred companies (<span id="nprefs">0</span>)</label></div>
     <div class="fgroup"><h4>Place</h4><div id="f-place"></div></div>
     <div class="fgroup"><h4>Role / CV</h4><div id="f-cv"></div></div>
     <div class="fgroup"><h4>Company</h4><div id="f-company"></div></div>
@@ -271,6 +272,7 @@ const listed = D.rows.filter(r => !r.dropped);
 // ----- header -----
 $('h').textContent = 'Job shortlist for ' + D.name;
 const companiesWithJobs = new Set(listed.map(r => r.company)).size;
+$('nprefs').textContent = listed.filter(r => r.pref).length;
 $('lede').textContent = D.rows.length
   ? `${listed.length} matching jobs from ${companiesWithJobs} companies, found on job boards, alert emails and company career sites, and scored against ${D.name.split(' ')[0]}'s profile. Last search: ${fmtDate(D.latest)}. Page updated ${D.built}.`
   : `No jobs yet. Page updated ${D.built}.`;
@@ -539,13 +541,14 @@ myBox();
 function visible() {
   const q = $('q').value.trim().toLowerCase(), min = +$('min').value, when = $('when').value;
   const last5 = (D.runs || [D.latest]).slice(0, 5);
-  const onlyAuto = $('onlyauto').checked, onlyGulf = $('onlygulf').checked;
+  const onlyAuto = $('onlyauto').checked, onlyGulf = $('onlygulf').checked, onlyPref = $('onlypref').checked;
   const skMin = +$('skmin').value, how = $('howapply').value;
   return D.rows.filter(r => {
     if (skMin && !(parseInt(r.skills) >= skMin)) return false;
     if (how && applyWay(r) !== how) return false;
     if (onlyAuto && !r.auto_pick) return false;
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
+    if (onlyPref && !r.pref) return false;
     for (const i of myOn) if (!myMatch(D.filters[i], r)) return false;
     if (view === 'saved') { if (!(marks[r.url] || {}).saved) return false; }
     else if (view === 'bot') { if (!botTracked(r)) return false; }
@@ -629,7 +632,8 @@ function card(r) {
   if (!r.dropped && r.date_found === D.latest) mid.append(el('span', 'new', 'NEW'));
   if (r.apply_how === 'one-click') { const s1 = el('span', 'sym', '⚡ 1-click'); s1.title = 'One-click apply on ' + nice(r.source); mid.append(s1); }
   if (botCan(r)) { const sb = el('span', 'sym bot', '🤖 Bot'); sb.title = 'The 7 pm apply run can apply to this one: click "Schedule for bot to apply"'; mid.append(sb); }
-  const meta = el('div', 'meta'); const co = el('b', '', r.company);
+  const meta = el('div', 'meta'); const co = el('b', '', (r.pref ? '⭐ ' : '') + r.company);
+  if (r.pref) co.title = 'A preferred company (your watch list)';
   meta.append(srcPill(r), co, ' · ' + [r.location || 'Location not stated', 'found ' + fmtDate(r.date_found)].join(' · '));
   mid.append(meta);
   // One line for every job: what the ad asks and pays (NA when the ad does not say).
@@ -860,9 +864,9 @@ $('exp').onclick = () => {
   const a = el('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv'}));
   a.download = `jobs_${D.candidate}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
-['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf', 'skmin', 'howapply'].forEach(id => $(id).addEventListener('input', render));
+['q', 'min', 'sort', 'when', 'onlyauto', 'onlygulf', 'onlypref', 'skmin', 'howapply'].forEach(id => $(id).addEventListener('input', render));
 $('reset2').onclick = () => $('reset').click();
-$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; $('skmin').value = 0; $('howapply').value = ''; myOn.clear(); myBox();
+$('reset').onclick = () => { $('q').value = ''; $('min').value = 0; $('when').value = ''; $('onlyauto').checked = false; $('onlygulf').checked = false; $('onlypref').checked = false; $('skmin').value = 0; $('howapply').value = ''; myOn.clear(); myBox();
   Object.values(facets).forEach(s => s.clear()); facetsAll();
   render(); };
 $('ftoggle').onclick = () => $('aside').classList.toggle('show');

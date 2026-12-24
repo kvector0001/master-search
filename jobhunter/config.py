@@ -359,6 +359,8 @@ class Preferences(Strict):
     # -1 does not do it (a job built on it is dropped). Groups not listed count as unknown.
     skills: dict[int, list[str]] = {}
     page_filters: list[PageFilter] = []   # the person's own quick filters on their page
+    # Companies the person prefers (24 Dec 2026): with the watch list they get the page's "Preferred" filter
+    preferred_companies: list[str] = []
 
     @field_validator("skills")
     @classmethod
