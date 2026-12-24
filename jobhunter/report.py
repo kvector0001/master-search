@@ -190,7 +190,7 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
                 r["fh_fit"], r["fh_url"] = fit[r["url"]]["fit_band"], fit[r["url"]]["freehire_url"]
     # Preferred companies (24 Dec 2026): the watch list plus preferred_companies, matched by plain
     # firm name ("Tata Communications Ltd" = "Tata Communications"), never by a part of a name.
-    pref = {_firm(n) for n in [t.company for t in c.watch_list] + list(getattr(c.prefs, "preferred_companies", []))}
+    pref = {_firm(n) for n in [t.company for t in getattr(c, "watch_list", [])] + list(getattr(c.prefs, "preferred_companies", []))}
     for r in rows:
         if _firm(r.get("company", "")) in pref:
             r["pref"] = True
