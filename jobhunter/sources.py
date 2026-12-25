@@ -13,8 +13,8 @@ from pathlib import Path
 from .config import Settings
 
 OK, PARTIAL, FAILED = "ok", "partial", "failed"
-ORDER = ["company sites", "himalayas", "weworkremotely", "remoteok", "jobicy", "workingnomads", "freehire", "employer links", "naukri", "alert emails"]
-NAMES = {"company sites": "Company sites", "himalayas": "Himalayas", "weworkremotely": "We Work Remotely", "employer links": "Employer links",
+ORDER = ["company sites", "himalayas", "weworkremotely", "remoteok", "jobicy", "workingnomads", "freehire", "employer links", "naukri", "recommended", "alert emails"]
+NAMES = {"recommended": "Recommended (iimjobs, Hirist)", "company sites": "Company sites", "himalayas": "Himalayas", "weworkremotely": "We Work Remotely", "employer links": "Employer links",
          "remoteok": "Remote OK", "jobicy": "Jobicy", "workingnomads": "Working Nomads", "freehire": "freehire",
          "naukri": "Naukri", "alert emails": "Alert emails"}
 

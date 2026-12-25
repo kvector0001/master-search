@@ -47,9 +47,11 @@ class Outcome:
     stopped: str = ""
     errors: list[str] = field(default_factory=list)  # why a search page gave nothing
     signed_in: bool | None = None  # from the profile page at the start; None = could not tell
+    recommended: int = 0           # jobs from the "Recommended jobs" page
 
 
 PROFILE_PAGE = "https://www.naukri.com/mnjuser/homepage"
+RECOMMENDED_PAGE = "https://www.naukri.com/mnjuser/recommendedjobs"   # "Recommended jobs" for the person
 
 
 def slug(text: str) -> str:
@@ -125,6 +127,30 @@ def parse_job(data: dict) -> str:
     return text.strip()
 
 
+def job_lists(data, depth: int = 0) -> list[list[dict]]:
+    """Lists of Naukri job records anywhere in a response (the recommended-jobs page's answer is not
+    the search answer, and its shape is not known in advance): dicts with a title and a job link or id."""
+    found = []
+    if depth > 5:
+        return found
+    if isinstance(data, list):
+        if data and all(isinstance(d, dict) for d in data[:3]) and isinstance(data[0], dict) \
+                and data[0].get("title") and (data[0].get("jdURL") or data[0].get("jobId")):
+            found.append(data)
+        else:
+            for x in data[:50]:
+                found += job_lists(x, depth + 1)
+    elif isinstance(data, dict):
+        for v in data.values():
+            found += job_lists(v, depth + 1)
+    return found
+
+
+def parse_recommended(data) -> list[Job]:
+    return [j for lst in job_lists(data) for j in parse_search(
+        {"jobDetails": [d if d.get("jdURL") else {**d, "jdURL": f"/job-listings-{d['jobId']}"} for d in lst]})]
+
+
 def _wall(page) -> str:
     """Why the page is not usable, or '' if it is."""
     url = page.url.lower()
@@ -197,6 +223,37 @@ def collect(profile: Path, searches: list[Search], years: int, *, pages: int, jo
                     seen.update((j.url, j) for j in new)
                     if len(found) < 20 or not new:
                         break  # last page of results
+            # The jobs Naukri recommends to this person (24 Dec 2026): read like a search page.
+            if out.signed_in:
+                pause()
+                got = []
+                grab = lambda r: (r.status == 200 and "naukri.com" in r.url and "json" in
+                                  (r.headers.get("content-type") or "") and got.append(r)) or None
+                page.on("response", grab)
+                try:
+                    page.goto(RECOMMENDED_PAGE, wait_until="domcontentloaded")
+                    page.wait_for_timeout(8000)
+                    if why := _wall(page):
+                        raise NaukriStopped(why)
+                    shapes = []
+                    for r in got:
+                        try:
+                            data = r.json()
+                        except Exception:
+                            continue
+                        found = parse_recommended(data)
+                        shapes.append({"url": r.url.split("?")[0], "jobs": len(found),
+                                       "keys": list(data)[:15] if isinstance(data, dict) else type(data).__name__})
+                        new = [j for j in found if j.url not in seen]
+                        seen.update((j.url, j) for j in new)
+                        out.recommended += len(new)
+                    if sample_file:
+                        sample_file.with_name(sample_file.stem + "_recommended.json").write_text(
+                            json.dumps(shapes, indent=1)[:100000], encoding="utf-8")
+                except PlaywrightError as e:
+                    out.errors.append("recommended jobs: " + (str(e).strip().splitlines() or ["error"])[0][:150])
+                finally:
+                    page.remove_listener("response", grab)
             if not out.pages and out.errors:
                 raise NaukriStopped(f"no search came back with results ({len(out.errors)} tried); "
                                     f"Naukri may have changed its pages. First error: {out.errors[0]}")

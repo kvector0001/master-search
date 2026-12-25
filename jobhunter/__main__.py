@@ -148,6 +148,9 @@ def collect(settings: Settings, candidates: list[Candidate], read_all: bool = Fa
     if settings.sources.get("naukri") and use_naukri:
         for c in candidates:
             theirs[c.id] += _naukri(settings, c, manual)
+    if settings.sources.get("jobfeed", True):
+        for c in candidates:
+            theirs[c.id] += _jobfeed(settings, c, manual)
     if settings.sources.get("email_alerts"):
         for c in candidates:
             theirs[c.id] += _email_alerts(c, manual)
@@ -259,6 +262,39 @@ def _ad_cache(settings: Settings) -> sqlite3.Connection:
     return db
 
 
+def _jobfeed(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job]:
+    """The jobs iimjobs and Hirist recommend to this person (24 Dec 2026), read in their own profile.
+    Only for sites the bot applies on (apply.auto_apply_on); they go through the rules like any job."""
+    sites = [s for s in ("iimjobs", "hirist") if s in getattr(c.prefs.apply, "auto_apply_on", [])]
+    profile = settings.browser_profile(c.id)
+    if not sites or not profile.is_dir():
+        return []
+    from .collectors import jobfeed
+    print(f"  Recommended jobs for {c.id} on {', '.join(sites)} (Edge window opens; please leave it alone)...",
+          flush=True)
+    try:
+        out = jobfeed.collect(profile, sites, pages=2)
+    except Exception as e:  # browser failed to start, profile in use...
+        manual.append(f"Recommended jobs for {c.id}: could not run ({type(e).__name__}: {str(e).splitlines()[0][:120]})")
+        sources.note("recommended", sources.FAILED, "could not start Edge (is a window of this person's "
+                     "profile still open?)", c.id)
+        return []
+    for site, why in out.stopped.items():
+        manual.append(f"Recommended jobs on {site} for {c.id}: stopped - {why}. Nothing was bypassed; "
+                      f"sign in again with: python -m jobhunter login {c.id} {site}")
+        if "sign-in" in why:
+            signin.record(settings, c.id, site, signin.SIGNED_OUT, "found by the morning search")
+    for site in sites:
+        if site in out.pages and site not in out.stopped:
+            signin.record(settings, c.id, site, signin.OK)
+    line = "; ".join(f"{s}: {sum(j.source == s for j in out.jobs)} jobs" + (f" (stopped: {out.stopped[s]})"
+                     if s in out.stopped else "") for s in sites)
+    print(f"  Recommended jobs for {c.id}: {line}", flush=True)
+    sources.note("recommended", sources.FAILED if not out.jobs else sources.PARTIAL if out.stopped else sources.OK,
+                 line, c.id)
+    return out.jobs
+
+
 def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job]:
     """Naukri jobs for one candidate, searched in their own logged-in Edge profile."""
     profile = settings.browser_profile(c.id)
@@ -310,6 +346,8 @@ def _naukri(settings: Settings, c: Candidate, manual: list[str]) -> list[ats.Job
         manual.append(f"Naukri for {c.id}: signed out (searching still works, applying does not). "
                       f"Sign in again: the button on the jobs page, or python -m jobhunter login {c.id}")
     line = f"{len(out.jobs)} jobs from {out.pages} pages, {len(out.ad_texts)} full ads"
+    if out.recommended:
+        line += f", {out.recommended} from Recommended jobs"
     if out.signed_in is False:
         line += "; signed out (searching works, applying does not)"
     if out.stopped:
