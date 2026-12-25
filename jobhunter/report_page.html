@@ -109,6 +109,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 .signout b{color:var(--bad)}.signout .sub2{color:var(--mute);font-size:12.5px}
 .nudge.due{border-color:var(--mid);background:var(--midbg)}.nudge b{font-weight:650}.nudge .sub2{color:var(--mute);font-size:12.5px}
 .filtersToggle{display:none}
+.howchips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.howchips .btn{font-size:13px}.howchips .btn.on{background:var(--accent,#2b5cd6);color:#fff;border-color:transparent}
 @media (max-width:860px){table{display:block;overflow-x:auto;max-width:100%}.layout{grid-template-columns:minmax(0,1fr)}main{min-width:0}.resulthead{flex-wrap:wrap}aside{position:static;max-height:none;display:none}aside.show{display:block}
 .filtersToggle{display:inline-block}.job{grid-template-columns:52px minmax(0,1fr)}.job>*{min-width:0}.job .chip,.job .title,.job .meta,.job .lbl,.job .desc{overflow-wrap:anywhere}.chip{white-space:normal}.acts{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.acts .stamp{display:none}}
 </style></head><body>
@@ -163,6 +164,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         <button class="btn" id="exp" title="Download all jobs with your marks and notes">Export CSV</button>
       </div>
     </div>
+    <div class="howchips" id="howchips"></div>
     <div id="list"></div>
   </main>
 </div>
@@ -786,8 +788,21 @@ function card(r) {
   return box;
 }
 
+// "How to apply" as buttons above the list (25 Dec 2026): the same filter as the Quick picks menu.
+function howChips() {
+  const box = $('howchips'), sel = $('howapply'), cur = sel.value;
+  sel.value = ''; const all = visible(); sel.value = cur;
+  const n = w => all.filter(r => applyWay(r) === w).length;
+  box.replaceChildren();
+  for (const [v, label] of [['', 'All'], ['bot', `🤖 Bot can apply (${n('bot')})`],
+                            ['botfailed', `⚠ 1-click, bot could not (${n('botfailed')})`], ['manual', `✋ Apply by hand (${n('manual')})`]]) {
+    const b = el('button', 'btn' + (cur === v ? ' on' : ''), label);
+    b.onclick = () => { sel.value = v; render(); };
+    box.append(b);
+  }
+}
 function render() {
-  stats();
+  stats(); howChips();
   $('minv').textContent = $('min').value;
   const rows = visible(), sort = $('sort').value;
   rows.sort(sort === 'new' ? (a, b) => b.date_found.localeCompare(a.date_found) || b.score - a.score
