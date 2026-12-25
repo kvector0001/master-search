@@ -194,7 +194,8 @@ def _email_alerts(c: Candidate, manual: list[str]) -> list[ats.Job]:
     from .collectors import email_alerts
     try:
         alerts = email_alerts.read_alerts(c, days=_settings_days)
-    except email_alerts.InboxError as e:
+    except Exception as e:   # InboxError, or Gmail dropping the connection (25 Dec 2026): never stop the run
+        e = e if isinstance(e, email_alerts.InboxError) else f"Gmail connection failed ({type(e).__name__}); try again next run"
         manual.append(f"Job-alert emails for {c.id}: {e}")
         sources.note("alert emails", sources.FAILED, str(e)[:160], c.id)
         return []
@@ -543,8 +544,7 @@ def _sync_sheets(settings: Settings, chosen: list[Candidate]) -> None:
             line = applied_sheet.sync(settings, c)
             if line:
                 print(f"{c.id}: {line}")
-                if "added from links" in line:
-                    report.write(settings, c)
+                report.write(settings, c)     # the page's Applied tab follows the sheet
         except Exception as e:
             print(f"{c.id}: applied-jobs sheet not updated ({type(e).__name__}: {str(e).splitlines()[0][:150] if str(e) else ''})")
 

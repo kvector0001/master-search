@@ -254,9 +254,12 @@ def linkedin(alert: Alert) -> list[Job]:
         seen.add(jid[1])
         company, _, place = parts[1].partition("·")
         place = place.strip()
+        # "Easy Apply" badge under the job (25 Dec 2026): applied on LinkedIn by the person, never by the tool (D2).
+        easy = any(x.casefold() == "easy apply" for x in parts[2:8])
         jobs.append(_job("linkedin", _company(company), jid[1], parts[0], place,
                          f"https://www.linkedin.com/jobs/view/{jid[1]}/", posted_at=alert.sent,
-                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+                         remote=bool(re.search(r"\bremote\b", place, re.I)),
+                         apply_how="easy apply" if easy else ""))
     return jobs
 
 
@@ -348,9 +351,10 @@ def indeed(alert: Alert) -> list[Job]:
             continue
         seen.add(jk)
         company, _, place = parts[1].partition("·")
+        easy = any(re.fullmatch(r"(?i)easily apply|easy apply|apply with indeed", x) for x in parts[2:8])
         jobs.append(_job("indeed", _company(company), jk, parts[0], place.strip(),
                          f"https://in.indeed.com/viewjob?jk={jk}", posted_at=alert.sent,
-                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+                         remote=bool(re.search(r"\bremote\b", place, re.I)), apply_how="easy apply" if easy else ""))
     return jobs
 
 
@@ -361,6 +365,7 @@ def glassdoor(alert: Alert) -> list[Job]:
     jobs, seen = [], set()
     for href, parts in _blocks(alert, "jobListing"):
         jid = (parse_qs(urlsplit(href).query).get("jobListingId") or [""])[0]
+        easy = any(x.casefold() == "easy apply" for x in parts)
         parts = [x for x in parts if not re.search(r"★|Glassdoor Est|^Easy Apply$|^\d+[dh]$|^\d+\.\d$", x)]
         if not jid.isdigit() or jid in seen or len(parts) < 3:
             continue
@@ -368,7 +373,7 @@ def glassdoor(alert: Alert) -> list[Job]:
         company, title, place = parts[0], parts[1], parts[2]
         jobs.append(_job("glassdoor", _company(company), jid, title, place,
                          f"https://www.glassdoor.co.in/partner/jobListing.htm?jobListingId={jid}", posted_at=alert.sent,
-                         remote=bool(re.search(r"\bremote\b", place, re.I))))
+                         remote=bool(re.search(r"\bremote\b", place, re.I)), apply_how="easy apply" if easy else ""))
     return jobs
 
 

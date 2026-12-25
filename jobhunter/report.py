@@ -164,7 +164,10 @@ def top_not_applied(settings: Settings, c: Candidate) -> list[dict]:
         if r["url"] in done:
             r["tool_status"] = "Applied"
     _same_as_applied(rows, log)
-    return [r for r in rows if r.get("tool_status") != "Applied"]
+    from . import applied_sheet
+    sheet = applied_sheet.load(settings, c.id)
+    return [r for r in rows if r.get("tool_status") != "Applied"
+            and not applied_sheet.has(sheet, r["url"], r.get("company", ""), r.get("title", ""))]
 
 
 def build(settings: Settings, c: Candidate, public: bool = False) -> str:
@@ -188,6 +191,17 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         for r in rows:
             if r["url"] in fit:
                 r["fh_fit"], r["fh_url"] = fit[r["url"]]["fit_band"], fit[r["url"]]["freehire_url"]
+    # The Applied Jobs sheet is the record of applied jobs (25 Dec 2026): a job in it is applied.
+    from . import applied_sheet
+    sheet = applied_sheet.load(settings, c.id)
+    for r in rows:
+        if r.get("tool_status") == "Applied":
+            continue
+        hit = applied_sheet.has(sheet, r["url"], r.get("company", ""), r.get("title", ""))
+        if hit:
+            r["tool_status"], r["tool_on"] = "Applied", hit.get("applied on", "")
+            r["tool_detail"] = "applied by you (" + (hit.get("recorded from") or "sheet") + ")" \
+                if hit.get("how") in ("you", "") else f"applied ({hit.get('how')})"
     # Skips saved on the laptop page (serve.py, 25 Dec 2026).
     skips_file = folder / "skipped.json"
     if skips_file.is_file():
@@ -227,6 +241,8 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
     data["sources"] = sources.for_page(settings, c.id)
     from . import employers
     data["employers"] = employers.for_page(settings, c.id)
+    data["applied_sheet"] = [{k: d.get(k, "") for k in ("applied on", "score", "title", "company", "site", "link",
+                                                         "how", "recorded from")} for d in sheet]
     data["local"] = not public   # the laptop copy can open the sign-in window; the phone copy cannot
     if public:
         data["autoapply"] = []

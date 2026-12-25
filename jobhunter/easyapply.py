@@ -79,7 +79,10 @@ def run(settings: Settings, c: Candidate, *, per_day: int = 5, dry_run: bool = F
     for site, why in out.stopped.items():
         print(f"  {site}: jobfeed not read - {why}")
     # The two sites' lists, alternating, so both get a share.
-    by_site = {s: candidates([j for j in out.jobs if j.source == s], log, c.prefs) for s in sites}
+    from . import applied_sheet
+    sheet = applied_sheet.load(settings, c.id)
+    fresh = [j for j in out.jobs if not applied_sheet.has(sheet, j.url, j.company, j.title)]
+    by_site = {s: candidates([j for j in fresh if j.source == s], log, c.prefs) for s in sites}
     todo = [p for group in zip(*by_site.values()) for p in group]
     longest = max(by_site.values(), key=len, default=[])
     todo += [p for p in longest if p not in todo]

@@ -211,6 +211,9 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
     today = date.today().isoformat()
     source, picks, vetoed = apply_list(c.id, key=page_key(settings, c.id))
     picks = [p for p in picks if p.url not in vetoed]
+    from . import applied_sheet       # never a job already in the Applied Jobs sheet (25 Dec 2026)
+    sheet = applied_sheet.load(settings, c.id)
+    picks = [p for p in picks if not applied_sheet.has(sheet, p.url, p.company, p.title)]
     mine = len(picks)
     if c.prefs.apply.auto_pick.mode == "on":
         picks += auto_picks(settings, c.id, today, vetoed)

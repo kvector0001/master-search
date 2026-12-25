@@ -118,7 +118,6 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <div class="toprow"><h1 id="h"></h1><button class="btn theme" id="theme" title="Switch light / dark"></button></div>
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
-  <details class="prog" id="prog"><summary id="progh">Progress</summary><div id="progbody"></div></details>
   <div id="signbar"></div>
   <div class="infobar" id="infobar"></div>
 </div></section>
@@ -132,6 +131,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
         <option value="">How to apply: any</option>
         <option value="bot">🤖 Bot can apply (1-click, not tried yet)</option>
         <option value="botfailed">⚠ Bot tried but could not (needs you)</option>
+        <option value="lieasy">🔗 Easy apply 75+, bot cannot (LinkedIn, Glassdoor, Indeed, bot failed)</option>
         <option value="manual">✋ Apply by hand (company site, questions, other sites)</option>
       </select>
       <select class="btn" id="skmin" style="width:100%;margin-top:6px"><option value="0">Skills match: any</option><option value="90">Skills match 90-100%</option><option value="75">Skills match 75%+</option><option value="60">Skills match 60%+</option></select>
@@ -171,6 +171,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 
 <section class="more"><div class="wrap" id="morebox">
   <details id="morefold"><summary class="moreh" style="cursor:pointer">📊 Status, sources, rules and help</summary>
+  <details class="prog" id="prog"><summary id="progh">Progress</summary><div id="progbody"></div></details>
   <details class="box" id="empbox" hidden><summary id="emphead">Employers to watch</summary><div id="emplist"></div></details>
   <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
   <div class="nudge" id="nudge" hidden></div>
@@ -524,7 +525,7 @@ function facetBox(key, valueOf, labelOf) {
     l.append(cb, el('span', '', labelOf ? labelOf(v) : v), el('span', 'n', n[v])); box.append(l);
   }
 }
-const val = {place: placeOf, cv: r => r.cv_variant, company: r => r.company, source: r => r.source, why: dropWhy};
+const val = {place: placeOf, cv: r => r.cv_variant, company: r => r.company, source: r => r.apply_how === 'easy apply' ? r.source + ' easy apply' : r.source, why: dropWhy};
 const facetsAll = () => { facetBox('place', val.place, v => PLACE[v] || nice(v)); facetBox('cv', val.cv, cvName); facetBox('company', val.company);
   facetBox('source', val.source, nice); facetBox('why', val.why, nice); };
 facetsAll();
@@ -575,7 +576,7 @@ function visible() {
   const skMin = +$('skmin').value, how = $('howapply').value;
   return D.rows.filter(r => {
     if (skMin && !(parseInt(r.skills) >= skMin)) return false;
-    if (how && applyWay(r) !== how) return false;
+    if (how === 'lieasy' ? !liEasy(r) : how && applyWay(r) !== how) return false;
     if (onlyAuto && !r.auto_pick) return false;
     if (onlyGulf && r.highlight !== 'gulf remote') return false;
     if (onlyPref && !r.pref) return false;
@@ -617,6 +618,10 @@ function botScheduled(r) { const m = marks[r.url] || {}; return !r.tool_status &
 function botTracked(r) { return botScheduled(r) || !!r.tool_status; }
 // One of: applied (by the bot or by you), botfailed (the bot tried: needs input), bot (it can apply:
 // one-click on a bot site, not tried yet), manual (company site, recruiter questions, any other site).
+// Easy apply 75+ that the bot cannot send (25 Dec 2026): LinkedIn/Glassdoor/Indeed Easy Apply, and 1-click jobs the bot
+// could not finish. The person applies to these on the site.
+function liEasy(r) { return !r.dropped && !applied(r) && st(r) !== 'Skip' && (+r.score || 0) >= 75
+  && (r.apply_how === 'easy apply' || applyWay(r) === 'botfailed'); }
 function applyWay(r) {
   if (r.tool_status === 'Applied' || st(r) === 'Applied') return 'applied';
   if (r.tool_status) return 'botfailed';
@@ -662,6 +667,7 @@ function card(r) {
   mid.append(a);
   if (!r.dropped && r.date_found === D.latest) mid.append(el('span', 'new', 'NEW'));
   if (r.apply_how === 'one-click') { const s1 = el('span', 'sym', '⚡ 1-click'); s1.title = 'One-click apply on ' + nice(r.source); mid.append(s1); }
+  if (r.apply_how === 'easy apply') { const s2 = el('span', 'sym', '🔗 Easy Apply on ' + nice(r.source)); s2.title = 'Easy Apply on ' + nice(r.source) + ': apply there yourself (the tool never applies on LinkedIn, Glassdoor or Indeed)'; mid.append(s2); }
   if (botCan(r)) { const sb = el('span', 'sym bot', '🤖 Bot'); sb.title = 'The 7 pm apply run can apply to this one: click "Schedule for bot to apply"'; mid.append(sb); }
   const meta = el('div', 'meta'); const co = el('b', '', (r.pref ? '⭐ ' : '') + r.company);
   if (r.pref) co.title = 'A preferred company (your watch list)';
@@ -795,7 +801,8 @@ function howChips() {
   const n = w => all.filter(r => applyWay(r) === w).length;
   box.replaceChildren();
   for (const [v, label] of [['', 'All'], ['bot', `🤖 Bot can apply (${n('bot')})`],
-                            ['botfailed', `⚠ 1-click, bot could not (${n('botfailed')})`], ['manual', `✋ Apply by hand (${n('manual')})`]]) {
+                            ['botfailed', `⚠ 1-click, bot could not (${n('botfailed')})`], ['lieasy', `🔗 Easy apply 75+, you apply (${all.filter(liEasy).length})`],
+                            ['manual', `✋ Apply by hand (${n('manual')})`]]) {
     const b = el('button', 'btn' + (cur === v ? ' on' : ''), label);
     b.onclick = () => { sel.value = v; render(); };
     box.append(b);
@@ -812,6 +819,7 @@ function render() {
   const v = VIEWS.find(x => x[0] === view);
   $('rh').textContent = `${v[1]}: ${rows.length} job${rows.length === 1 ? '' : 's'}`;
   const list = $('list'); list.replaceChildren();
+  if (view === 'Applied' && (D.applied_sheet || []).length) list.append(appliedTable());
   if (!rows.length) {
     list.append(el('div', 'empty', !D.rows.length ? 'No jobs found yet. The next search will fill this page.'
       : view === 'todo' && !counts().todo ? 'All caught up: every listed job is marked applied or skipped.'
@@ -826,6 +834,25 @@ function render() {
   list.append(f);
 }
 
+// The Applied Jobs sheet: every application, wherever it was made (25 Dec 2026).
+function appliedTable() {
+  const rows = D.applied_sheet, box = el('details', 'box'); box.open = true;
+  box.append(el('summary', '', `All applications in the Applied Jobs sheet: ${rows.length} (bot, easy-apply, page, Gmail, added in the sheet)`));
+  const wrap = el('div', ''); wrap.style.cssText = 'padding:0 16px 14px;overflow:auto';
+  const t = el('table', ''), h = el('tr', '');
+  for (const x of ['Applied on', 'Score', 'Title', 'Company', 'Site', 'How', 'Recorded from']) h.append(el('th', '', x));
+  t.append(h);
+  for (const d of rows) {
+    const tr = el('tr', ''), tt = el('td', '');
+    if (d.link) { const a = el('a', '', d.title || d.link); a.href = safe(d.link); a.target = '_blank'; a.rel = 'noopener noreferrer'; tt.append(a); }
+    else tt.textContent = d.title;
+    tr.append(el('td', '', fmtDate(d['applied on'])), el('td', '', d.score || ''), tt, el('td', '', d.company),
+              el('td', '', nice(d.site || '')), el('td', '', d.how || ''), el('td', '', d['recorded from'] || ''));
+    t.append(tr);
+  }
+  wrap.append(t); box.append(wrap);
+  return box;
+}
 function companyLinks(r) {
   // Links only: ratings are not fetched from review sites (their terms forbid scraping).
   const box = el('div', 'colinks'), name = (r.company || '').replace(/\s*\(agency\)$/, '');

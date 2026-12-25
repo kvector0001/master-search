@@ -1,19 +1,27 @@
-"""Every applied job in one Google Sheet, one tab per person (25 Dec 2026, user's request).
+"""The 'Applied Jobs' Google Sheet: the one record of every applied job, one tab per person
+(25 Dec 2026, user's request).
 
-The tool rewrites columns A-I of the person's tab from applied.csv after each search and apply run.
-A job link the person pastes into the "link" column on a new row is taken as "applied by you" first
-(written to applied.csv, so the page, the phone site and the bot all see it). Column J ("your notes")
-is the person's own and is kept with its job. Only job details go to the sheet: no names, pay or
-contacts. The sheet is opened with the service account (settings google.service_account_file).
+Every run starts from the sheet. It keeps every row already there (rows typed or edited by hand
+too) and adds, once each, the applications it learns of from:
+  - applied.csv: the apply bot, easy-apply, and "Mark applied" on the laptop page
+  - the person's Gmail: "your application was sent" emails (collectors/applied_emails.py)
+  - a job link pasted on a new row of the sheet (also written to applied.csv, so the bot skips it)
+A new application is the same as a row already there when the link matches, or the company and
+title match. The tool never deletes a row. The rows are saved to output/applied_sheet.json, from
+which the page's Applied tab and the bots read. Only job details go to the sheet: no names, pay,
+contacts or email text. Opened with the service account (settings google.service_account_file).
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 from .config import Candidate, Settings
 
-HEADER = ["applied on", "score", "title", "company", "site", "link", "how", "note", "found on", "your notes"]
-LINK, NOTES = HEADER.index("link"), HEADER.index("your notes")
+HEADER = ["applied on", "score", "title", "company", "site", "link", "how", "recorded from", "note", "found on",
+          "your notes"]
+OLD = {"how": "how", "note": "note"}   # first version had no "recorded from"
 
 
 def sheet_key(url: str | None) -> str | None:
@@ -27,23 +35,95 @@ def how(detail: str) -> str:
         return "you"
     if "already applied" in d:
         return "already applied on the site"
+    if "easy-apply" in d:
+        return "easy-apply bot"
     return "bot"
 
 
-def rows_for(log: list[dict], saved: dict[str, dict], notes: dict[str, str]) -> list[list[str]]:
-    """One row per applied job, newest first (the last record of a link wins)."""
+def json_path(settings: Settings, candidate_id: str) -> Path:
+    return settings.output(candidate_id) / "applied_sheet.json"
+
+
+def load(settings: Settings, candidate_id: str) -> list[dict]:
+    p = json_path(settings, candidate_id)
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
+    except ValueError:
+        return []
+
+
+def has(rows: list[dict], url: str, company: str, title: str) -> dict | None:
+    """The sheet row for this job, if it is there."""
+    me = {"link": url, "company": company, "title": title}
+    return next((d for d in rows if same(d, me)), None)
+
+
+def _firm(name: str) -> str:
+    from .copies import firm
+    return firm(re.sub(r"\band\b|&", " ", name or "", flags=re.I))
+
+
+def same(a: dict, b: dict) -> bool:
+    """One application: same link, or same company and the same job title."""
+    from .copies import same_job
+    if a.get("link") and a.get("link") == b.get("link"):
+        return True
+    fa, fb = _firm(a.get("company", "")), _firm(b.get("company", ""))
+    short = min(len(fa), len(fb))
+    if not fa or not fb or (fa != fb and (short < 3 or not (fa.startswith(fb) or fb.startswith(fa)))):
+        return False
+    ta, tb = a.get("title", ""), b.get("title", "")
+    return bool(ta and tb and (ta.casefold() == tb.casefold() or same_job(ta, tb)))
+
+
+def _from_log(log: list[dict], saved: dict[str, dict]) -> list[dict]:
     last = {r["url"]: r for r in log}
     out = []
-    for r in sorted((r for r in last.values() if r["status"] == "Applied"), key=lambda r: r["on"], reverse=True):
+    for r in last.values():
+        if r["status"] != "Applied":
+            continue
         s = saved.get(r["url"], {})
-        out.append([r["on"], str(s.get("score", "")), r["title"] or s.get("title", ""),
-                    r["company"] or s.get("company", ""), r["site"] or s.get("source", ""), r["url"],
-                    how(r["detail"]), r["detail"], s.get("date_found", ""), notes.get(r["url"], "")])
+        out.append({"applied on": r["on"], "score": str(s.get("score", "")), "title": r["title"] or s.get("title", ""),
+                    "company": r["company"] or s.get("company", ""), "site": r["site"] or s.get("source", ""),
+                    "link": r["url"], "how": how(r["detail"]),
+                    "recorded from": "page" if how(r["detail"]) == "you" else "bot",
+                    "note": r["detail"], "found on": s.get("date_found", "")})
+    return out
+
+
+def _from_emails(c: Candidate, saved: dict[str, dict]) -> list[dict]:
+    from .collectors import applied_emails
+    from .copies import same_job
+    mails = applied_emails.read(c.logins.JOB_ALERTS_EMAIL, c.logins.JOB_ALERTS_APP_PASSWORD.get_secret_value(),
+                                days=30)
+    rows = list(saved.values())
+    out = []
+    for a in mails:
+        link = a.url
+        jid = re.search(r"job id (\d+)", a.note)
+        if jid:      # Hirist / iimjobs: the saved job with that id
+            link = next((r["url"] for r in rows if r["url"].rstrip("/").endswith("-" + jid[1])), "")
+        if not link and a.title and not jid:
+            fa = _firm(a.company)
+            # Without a company only the exact title on the same site counts (25 Dec 2026).
+            def fits(r):
+                if fa:
+                    return _firm(r["company"]) == fa and (r["title"].casefold() == a.title.casefold()
+                                                          or same_job(r["title"], a.title))
+                both = f'{r["title"]} {r["company"]}'.casefold()      # Naukri's email: "Title Company"
+                return a.site == r.get("source") and a.title.casefold() in (r["title"].casefold(), both)
+            hit = next((r for r in rows if fits(r)), None)
+            link = hit["url"] if hit else ""
+        s = saved.get(link, {})
+        out.append({"applied on": a.on, "score": str(s.get("score", "")), "title": s.get("title") or a.title,
+                    "company": a.company or s.get("company", ""), "site": a.site, "link": link,
+                    "how": "you" if a.site in ("linkedin", "indeed", "company site") else "",
+                    "recorded from": "email", "note": a.note, "found on": s.get("date_found", "")})
     return out
 
 
 def sync(settings: Settings, c: Candidate) -> str:
-    """Bring in links pasted into the sheet, then rewrite the tab. Returns a one-line summary."""
+    """Read the sheet, add what is new, write it back. Returns a one-line summary."""
     key = sheet_key(getattr(c.prefs, "applied_sheet_url", None))
     if not key:
         return ""
@@ -57,31 +137,55 @@ def sync(settings: Settings, c: Candidate) -> str:
     try:
         ws = sh.worksheet(tab)
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(tab, rows=200, cols=len(HEADER))
+        ws = sh.add_worksheet(tab, rows=300, cols=len(HEADER))
     values = ws.get_all_values()
-    body = values[1:] if values and values[0][:1] == HEADER[:1] else values
-    pasted, notes = [], {}
-    for row in body:
-        row = row + [""] * (len(HEADER) - len(row))
-        link = row[LINK].strip()
-        if not link.startswith("http"):
-            # A bare link pasted into any cell of an otherwise empty row.
+    head = [h.strip().lower() for h in values[0]] if values and values[0] and values[0][0].strip().lower() == "applied on" else []
+    sheet_rows = []
+    for row in values[1:] if head else values:
+        d = {h: (row[i].strip() if i < len(row) else "") for i, h in enumerate(head)} if head else {}
+        if not head or not d.get("link"):
             link = next((x.strip() for x in row if x.strip().startswith("http")), "")
-        if link:
-            pasted.append(link)
-            if row[NOTES].strip():
-                notes[link] = row[NOTES].strip()
+            if link:
+                d["link"] = link
+        if not any(d.values()):
+            continue
+        if not d.get("recorded from") or (d["recorded from"] == "added in sheet" and d.get("how") in
+                                          ("bot", "you", "easy-apply bot", "already applied on the site") and d.get("note")):
+            # Rows the first version wrote (it had no "recorded from" column) came from applied.csv.
+            d["recorded from"] = ("page" if d.get("how") == "you" else "bot") if d.get("note") else "added in sheet"
+        sheet_rows.append(d)
+    # Links pasted in the sheet count as applied for the bot and the page too.
     log = read_log(log_path(settings, c.id))
     applied = {r["url"] for r in log if r["status"] == "Applied"}
-    new = [u for u in dict.fromkeys(pasted) if u not in applied]
-    added = record_applied(settings, c, new) if new else 0
+    pasted = [d["link"] for d in sheet_rows if d.get("link", "").startswith("http") and d["link"] not in applied]
+    added_links = record_applied(settings, c, pasted) if pasted else 0
     saved = {r["url"]: r for r in report.load_rows(settings.output(c.id))}
-    rows = rows_for(read_log(log_path(settings, c.id)), saved, notes)
-    ws.clear()
-    ws.update([HEADER] + rows, "A1", value_input_option="RAW")
+    news = _from_log(read_log(log_path(settings, c.id)), saved)
+    mail_note = ""
     try:
-        ws.format("A1:J1", {"textFormat": {"bold": True}})
+        news += _from_emails(c, saved)
+    except Exception as e:      # no mailbox set up, Gmail down...: the rest still works
+        mail_note = f" (Gmail not read: {type(e).__name__})"
+    added = 0
+    for n in news:
+        old = next((d for d in sheet_rows if same(d, n)), None)
+        if old is None:
+            sheet_rows.append(n)
+            added += 1
+        else:   # fill blanks only; never overwrite what is there
+            for k, v in n.items():
+                if v and not old.get(k):
+                    old[k] = v
+    sheet_rows.sort(key=lambda d: d.get("applied on", ""), reverse=True)
+    ws.clear()
+    ws.update([HEADER] + [[d.get(h, "") for h in HEADER] for d in sheet_rows], "A1", value_input_option="RAW")
+    try:
+        ws.format("A1:K1", {"textFormat": {"bold": True}})
         ws.freeze(rows=1)
-    except Exception:   # formatting is a nicety
+    except Exception:
         pass
-    return f"{len(rows)} applied jobs in the sheet tab '{tab}'" + (f", {added} added from links pasted there" if added else "")
+    p = json_path(settings, c.id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(sheet_rows, ensure_ascii=False, indent=0), encoding="utf-8")
+    return (f"{len(sheet_rows)} applied jobs in the sheet tab '{tab}', {added} new"
+            + (f", {added_links} links pasted there recorded" if added_links else "") + mail_note)
