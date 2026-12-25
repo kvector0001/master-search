@@ -33,7 +33,7 @@ h1{font-size:24px;line-height:1.2;margin:0}
 .pcell{border-left:3px solid var(--line);padding:2px 10px}.pcell b{display:block;font-size:20px}.pcell .k{font-size:12.5px;color:var(--mute)}
 .pcell .d{font-size:12.5px;margin-top:2px}.pcell.good{border-color:var(--good,#2e7d32)}.pcell.warn{border-color:#e0a100}.pcell.acc{border-color:var(--acc)}
 .psite{font-size:12.5px;color:var(--mute);margin:4px 0 2px}.psite b{color:var(--fg,inherit)}
-.infobar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.infobar .btn{font-size:13px}.infobar .btn.bad{color:var(--bad);border-color:var(--bad)}
+.infobar{display:none !important;flex-wrap:wrap;gap:8px;margin-top:14px}.infobar .btn{font-size:13px}.infobar .btn.bad{color:var(--bad);border-color:var(--bad)}
 .more{padding:10px 0 40px}.moreh{font-size:16px;margin:24px 0 4px}
 details.box{margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 details.box>summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none}
@@ -117,7 +117,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
   <div class="toprow"><h1 id="h"></h1><button class="btn theme" id="theme" title="Switch light / dark"></button></div>
   <p class="lede" id="lede"></p>
   <div class="stats" id="stats"></div>
-  <details class="prog" id="prog" open><summary id="progh">Progress</summary><div id="progbody"></div></details>
+  <details class="prog" id="prog"><summary id="progh">Progress</summary><div id="progbody"></div></details>
   <div id="signbar"></div>
   <div class="infobar" id="infobar"></div>
 </div></section>
@@ -125,6 +125,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 <div class="wrap layout">
   <aside id="aside">
     <button class="reset" id="reset2" style="margin:0 0 12px">Clear all filters</button>
+    <div class="fgroup"><h4>Source</h4><div id="f-source"></div></div>
     <div class="fgroup"><h4>Quick picks</h4>
       <select class="btn" id="howapply" style="width:100%" title="22 Dec 2026: who can apply to the job">
         <option value="">How to apply: any</option>
@@ -144,7 +145,6 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="fgroup"><h4>Place</h4><div id="f-place"></div></div>
     <div class="fgroup"><h4>Role / CV</h4><div id="f-cv"></div></div>
     <div class="fgroup"><h4>Company</h4><div id="f-company"></div></div>
-    <div class="fgroup"><h4>Source</h4><div id="f-source"></div></div>
     <div class="fgroup" id="g-why"><h4>Why dropped</h4><div id="f-why"></div></div>
     <button class="reset" id="reset">Clear all filters</button>
   </aside>
@@ -168,7 +168,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
 </div>
 
 <section class="more"><div class="wrap" id="morebox">
-  <h2 class="moreh">Rules, sources and help</h2>
+  <details id="morefold"><summary class="moreh" style="cursor:pointer">📊 Status, sources, rules and help</summary>
   <details class="box" id="empbox" hidden><summary id="emphead">Employers to watch</summary><div id="emplist"></div></details>
   <details class="box" id="srcbox" hidden><summary id="srchead">Sources</summary><div id="srclist"></div></details>
   <div class="nudge" id="nudge" hidden></div>
@@ -213,6 +213,7 @@ th{color:var(--faint);font-weight:600;font-size:12px;text-transform:uppercase;le
     <summary id="cosum">Companies checked</summary>
     <div style="padding:0 16px 14px;overflow:auto" id="cotable"></div>
   </details>
+  </details>
 </div></section>
 
 
@@ -229,7 +230,35 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(marks));
 // Only once: after that the person's own mark (even un-marking) wins.
 for (const r of D.rows) if (r.tool_status === 'Applied' && !('status' in (marks[r.url] || {})))
   marks[r.url] = {...(marks[r.url] || {}), status: 'Applied', on: r.tool_on, by: 'apply run'};
+// Skips saved on the laptop (25 Dec 2026) count here too, unless this browser has its own mark.
+for (const r of D.rows) if (r.skip_saved && !(marks[r.url] || {}).status)
+  marks[r.url] = {...(marks[r.url] || {}), status: 'Skip', on: r.skip_saved, by: 'laptop'};
 save();
+// The laptop page (http://127.0.0.1:8000) sends its marks to the laptop, so they count everywhere:
+// the phone site, the apply bot and the Applied-jobs sheet (25 Dec 2026).
+const ONLAPTOP = D.local && location.origin === 'http://127.0.0.1:8000';
+let syncTimer = null;
+function syncMarks() {
+  if (!ONLAPTOP) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    const applied = [], skipped = [], unskipped = [];
+    for (const r of D.rows) {
+      const s = (marks[r.url] || {}).status;
+      if (s === 'Applied' && r.tool_status !== 'Applied') applied.push(r.url);
+      if (s === 'Skip' && !r.skip_saved) skipped.push(r.url);
+      if (s !== 'Skip' && r.skip_saved) unskipped.push(r.url);
+    }
+    if (!applied.length && !skipped.length && !unskipped.length) return;
+    fetch('/marks/' + D.candidate, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({applied, skipped, unskipped})})
+      .then(res => { if (res.ok) { applied.forEach(u => { const r = D.rows.find(x => x.url === u); if (r) { r.tool_status = 'Applied'; r.tool_detail = 'applied by you'; } });
+                                   skipped.forEach(u => { const r = D.rows.find(x => x.url === u); if (r) r.skip_saved = new Date().toISOString().slice(0, 10); });
+                                   unskipped.forEach(u => { const r = D.rows.find(x => x.url === u); if (r) delete r.skip_saved; }); } })
+      .catch(() => {});
+  }, 800);
+}
+syncMarks();
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const safe = u => /^https?:\/\//i.test(u) ? u : '#';
@@ -389,8 +418,7 @@ function infoBar() {
   const bad = list.filter(x => x.state === 'failed').length, part = list.filter(x => x.state === 'partial').length;
   $('srchead').textContent = 'Sources: ' + (bad ? `${bad} failed` : 'all read') + (part ? `, ${part} partly` : '')
     + ' · ' + list.map(x => x.name).join(', ');
-  if (bad) { box.open = true; box.dataset.bad = '1'; $('srchead').style.color = 'var(--bad)';
-    $('infobar').after(box); }      // a failed source is shown at the top
+  if (bad) { box.open = true; box.dataset.bad = '1'; $('srchead').style.color = 'var(--bad)'; }  // 25 Dec 2026: stays in the fold
   for (const x of list) {
     const row = el('div', 'src' + (x.state === 'failed' ? ' failed-row' : ''));
     const when = x.at ? fmtDate(x.at.slice(0, 10)) + ' ' + x.at.slice(11) : '';
@@ -606,10 +634,11 @@ function points(reason) {
 }
 function mark(r, status) {
   const m = marks[r.url] || (marks[r.url] = {});
+  if (m.status === status && status === 'Applied' && !confirm('Un-mark this job as applied?')) return;
   m.status = m.status === status ? '' : status;
   m.on = m.status ? new Date().toISOString().slice(0, 10) : '';
   delete m.by;    // now the person's own mark, not the apply run's
-  save(); render();
+  save(); render(); syncMarks();
 }
 // Skills-first pages (a skills % is given): Strong apply 80+, Apply 70+, Review 60+, Weak 50+.
 function verdict(r, n) {

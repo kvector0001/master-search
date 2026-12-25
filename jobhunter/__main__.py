@@ -534,6 +534,21 @@ def fit_check(settings: Settings, c: Candidate) -> None:
     print(f"  {path}")
 
 
+def _sync_sheets(settings: Settings, chosen: list[Candidate]) -> None:
+    """The 'Applied jobs' Google Sheet: links pasted there count as applied; the tab is rewritten.
+    A failure is reported and never stops the run."""
+    from . import applied_sheet
+    for c in chosen:
+        try:
+            line = applied_sheet.sync(settings, c)
+            if line:
+                print(f"{c.id}: {line}")
+                if "added from links" in line:
+                    report.write(settings, c)
+        except Exception as e:
+            print(f"{c.id}: applied-jobs sheet not updated ({type(e).__name__}: {str(e).splitlines()[0][:150] if str(e) else ''})")
+
+
 def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
     """Jobs the person applied to by hand, into applied.csv (22 Dec 2026): the page shows
     'Applied by you', the bot never opens them, and the Progress panel counts them as yours."""
@@ -944,6 +959,8 @@ def main() -> int:
     p.add_argument("link")
     p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY)")
     p.add_argument("candidate")
+    p = sub.add_parser("sheet", help="update the 'Applied jobs' Google Sheet (and take in links pasted there)")
+    p.add_argument("candidate", nargs="?")
     p = sub.add_parser("applied", help="record jobs the person applied to by hand (shown 'Applied by you')")
     p.add_argument("candidate")
     p.add_argument("urls", nargs="+")
@@ -966,9 +983,14 @@ def main() -> int:
             c = load_candidate(args.candidate, settings)
             n = record_applied(settings, c, args.urls)
             print(f"{c.id}: {n} jobs recorded as applied by you; page: {report.write(settings, c)}")
+            _sync_sheets(settings, [c])
+        elif args.command == "sheet":
+            _sync_sheets(settings, [load_candidate(args.candidate, settings)] if args.candidate
+                         else load_active_candidates(settings))
         elif args.command == "publish":
             from . import publish as site
             chosen = load_active_candidates(settings)
+            _sync_sheets(settings, chosen)   # applied jobs to/from the Google Sheet first (25 Dec 2026)
             if args.to:
                 print("built " + ", ".join(site.build_site(settings, chosen, Path(args.to))) + f" in {args.to}")
             else:

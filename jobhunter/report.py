@@ -188,6 +188,16 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         for r in rows:
             if r["url"] in fit:
                 r["fh_fit"], r["fh_url"] = fit[r["url"]]["fit_band"], fit[r["url"]]["freehire_url"]
+    # Skips saved on the laptop page (serve.py, 25 Dec 2026).
+    skips_file = folder / "skipped.json"
+    if skips_file.is_file():
+        try:
+            skips = json.loads(skips_file.read_text(encoding="utf-8"))
+        except ValueError:
+            skips = {}
+        for r in rows:
+            if r["url"] in skips:
+                r["skip_saved"] = skips[r["url"]]
     # Preferred companies (24 Dec 2026): the watch list plus preferred_companies, matched by plain
     # firm name ("Tata Communications Ltd" = "Tata Communications"), never by a part of a name.
     pref = {_firm(n) for n in [t.company for t in getattr(c, "watch_list", [])] + list(getattr(c.prefs, "preferred_companies", []))}

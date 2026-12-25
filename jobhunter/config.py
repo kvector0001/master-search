@@ -361,6 +361,9 @@ class Preferences(Strict):
     page_filters: list[PageFilter] = []   # the person's own quick filters on their page
     # Companies the person prefers (24 Dec 2026): with the watch list they get the page's "Preferred" filter
     preferred_companies: list[str] = []
+    # 'Applied jobs' Google Sheet (25 Dec 2026): every applied job, one tab per person (applied_sheet.py)
+    applied_sheet_url: str | None = None
+    applied_sheet_tab: str | None = None
 
     @field_validator("skills")
     @classmethod
