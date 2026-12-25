@@ -300,6 +300,8 @@ class Apply(Strict):
     # person; check = read the first question and log the answer it would give, send nothing;
     # on = answer fixed facts from the preferences (answers.py), stop at the first it cannot answer.
     answer_questions: Literal["off", "check", "on"] = "off"
+    # easyapply.py (25 Dec 2026): jobs a day from iimjobs/Hirist's own matches, not the page's scores; 0 = off
+    easy_apply_per_day: int = Field(default=0, ge=0, le=10)
 
     @field_validator("auto_apply_on")
     @classmethod

@@ -959,6 +959,9 @@ def main() -> int:
     p.add_argument("link")
     p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY)")
     p.add_argument("candidate")
+    p = sub.add_parser("easyapply", help="easy-apply to the jobs iimjobs and Hirist match to the person (easy_apply_per_day)")
+    p.add_argument("candidate", nargs="?")
+    p.add_argument("--dry-run", action="store_true", help="list the jobs it would try; send nothing")
     p = sub.add_parser("sheet", help="update the 'Applied jobs' Google Sheet (and take in links pasted there)")
     p.add_argument("candidate", nargs="?")
     p = sub.add_parser("applied", help="record jobs the person applied to by hand (shown 'Applied by you')")
@@ -984,6 +987,12 @@ def main() -> int:
             n = record_applied(settings, c, args.urls)
             print(f"{c.id}: {n} jobs recorded as applied by you; page: {report.write(settings, c)}")
             _sync_sheets(settings, [c])
+        elif args.command == "easyapply":
+            from . import easyapply
+            for c in ([load_candidate(args.candidate, settings)] if args.candidate else load_active_candidates(settings)):
+                if c.prefs.apply.easy_apply_per_day:
+                    easyapply.run(settings, c, per_day=c.prefs.apply.easy_apply_per_day, dry_run=args.dry_run)
+                    report.write(settings, c)
         elif args.command == "sheet":
             _sync_sheets(settings, [load_candidate(args.candidate, settings)] if args.candidate
                          else load_active_candidates(settings))

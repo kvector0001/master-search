@@ -34,6 +34,8 @@ if "%RC%"=="0" (
   echo Applying to the auto-picked jobs now: 1-3 minute gaps between applications.
   title Master Search - applying to auto-picked jobs - leave Edge windows alone
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" apply
+  echo Easy-apply: up to 5 jobs from iimjobs and Hirist's own matches.
+  "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" easyapply
 )
 rem Update the PIN-locked phone site (skipped with a note if publish_pins.env is missing).
 "%PY%" -m jobhunter --log "%LOG%" publish

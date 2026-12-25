@@ -231,6 +231,13 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
           f"{' - DRY RUN, nothing is sent' if dry_run else ''}")
     if not todo:
         return 0
+    return apply_loop(settings, c, todo, log, path, today, dry_run=dry_run, sleep=sleep)
+
+
+def apply_loop(settings: Settings, c: Candidate, todo: list[Pick], log: list[dict], path: Path, today: str, *,
+               dry_run: bool = False, sleep=time.sleep, note: str = "", want: int | None = None) -> int:
+    """Open each job in the person's own Edge profile and apply where the site takes it in one click.
+    note: added to the record of each job (e.g. which script applied); want: stop after this many applied."""
     profile = settings.browser_profile(c.id)
     if not profile.is_dir():
         print(f"{c.id}: no signed-in browser profile. Run: python -m jobhunter login {c.id} <site>")
@@ -251,6 +258,8 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
         blank = 0       # job pages in a row with no apply button: likely a changed or blocked site
         try:
             for n, pick in enumerate(todo):
+                if want is not None and applied >= want:
+                    break
                 if n:
                     sleep(random.uniform(*GAP_SECONDS))
                 try:
@@ -296,8 +305,9 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
                 if status == WOULD_APPLY:
                     continue
                 applied += status == APPLIED and not detail
-                log.append({"url": pick.url, "site": pick.site, "title": pick.title,
-                            "company": pick.company, "status": status, "on": today, "detail": detail})
+                log.append({"url": pick.url, "site": pick.site, "title": pick.title, "company": pick.company,
+                            "status": status, "on": today,
+                            "detail": "; ".join(x for x in (note, detail) if x)})
                 write_log(path, log)   # after every job, so a crash never causes a second application
                 if stopped:
                     break
