@@ -549,7 +549,7 @@ def _sync_sheets(settings: Settings, chosen: list[Candidate]) -> None:
             print(f"{c.id}: applied-jobs sheet not updated ({type(e).__name__}: {str(e).splitlines()[0][:150] if str(e) else ''})")
 
 
-def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
+def record_applied(settings: Settings, c: Candidate, urls: list[str], on: dict[str, str] | None = None) -> int:
     """Jobs the person applied to by hand, into applied.csv (22 Dec 2026): the page shows
     'Applied by you', the bot never opens them, and the Progress panel counts them as yours."""
     from .apply_jobs import APPLIED, log_path, read_log, site_of, write_log
@@ -559,7 +559,7 @@ def record_applied(settings: Settings, c: Candidate, urls: list[str]) -> int:
     have = {r["url"] for r in log if r["status"] == APPLIED}
     new = [{"url": u, "site": site_of(u) or "", "title": saved.get(u, {}).get("title", ""),
             "company": saved.get(u, {}).get("company", ""), "status": APPLIED,
-            "on": date.today().isoformat(), "detail": "applied by you"}
+            "on": (on or {}).get(u) or date.today().isoformat(), "detail": "applied by you"}
            for u in dict.fromkeys(u.strip() for u in urls) if u and u not in have]
     write_log(path, log + new)
     return len(new)

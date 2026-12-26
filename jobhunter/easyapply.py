@@ -55,6 +55,24 @@ def questions_file(settings: Settings, c: Candidate) -> int:
     return len(rows)
 
 
+def summary(settings: Settings, c: Candidate, per_day: int) -> None:
+    """What easy-apply did today, for the end of the window (25 Dec 2026, user's request)."""
+    today = date.today().isoformat()
+    rows = [r for r in read_log(log_path(settings, c.id)) if r["on"] == today and NOTE in r.get("detail", "")]
+    done = [r for r in rows if r["status"] == "Applied"]
+    print("")
+    print("=" * 70)
+    print(f"  EASY-APPLY {c.id}: {len(done)} of {per_day} applied today"
+          + (f", {len(rows) - len(done)} left for you (questions or not confirmed)" if len(rows) > len(done) else ""))
+    for r in done:
+        print(f"    APPLIED  [{r['site']}] {r['title']} | {r['company']}")
+    for r in rows:
+        if r["status"] != "Applied":
+            why = r["detail"].replace(NOTE, "").strip("; ")
+            print(f"    NOT SENT [{r['site']}] {r['title']} | {r['company']} - {why[:90]}")
+    print("=" * 70)
+
+
 def run(settings: Settings, c: Candidate, *, per_day: int = 5, dry_run: bool = False, sleep=time.sleep) -> int:
     sites = [s for s in SITES if s in c.prefs.apply.auto_apply_on]
     today = date.today().isoformat()
@@ -68,7 +86,7 @@ def run(settings: Settings, c: Candidate, *, per_day: int = 5, dry_run: bool = F
     done_today = sum(1 for r in log if r["on"] == today and r["status"] == "Applied" and NOTE in r.get("detail", ""))
     want = per_day - done_today
     if want <= 0:
-        print(f"{c.id}: easy-apply already applied to {done_today} today")
+        summary(settings, c, per_day)
         return 0
     profile = settings.browser_profile(c.id)
     if not profile.is_dir():
@@ -96,6 +114,7 @@ def run(settings: Settings, c: Candidate, *, per_day: int = 5, dry_run: bool = F
     if not todo:
         return 0
     n = apply_loop(settings, c, todo, log, path, today, sleep=sleep, note=NOTE, want=want)
+    summary(settings, c, per_day)
     q = questions_file(settings, c)
     if q:
         print(f"{c.id}: {q} recruiter question(s) the bots could not answer: "

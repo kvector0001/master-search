@@ -158,7 +158,8 @@ def sync(settings: Settings, c: Candidate) -> str:
     log = read_log(log_path(settings, c.id))
     applied = {r["url"] for r in log if r["status"] == "Applied"}
     pasted = [d["link"] for d in sheet_rows if d.get("link", "").startswith("http") and d["link"] not in applied]
-    added_links = record_applied(settings, c, pasted) if pasted else 0
+    dates = {d["link"]: d.get("applied on", "") for d in sheet_rows if d.get("link")}
+    added_links = record_applied(settings, c, pasted, on=dates) if pasted else 0
     saved = {r["url"]: r for r in report.load_rows(settings.output(c.id))}
     news = _from_log(read_log(log_path(settings, c.id)), saved)
     mail_note = ""
