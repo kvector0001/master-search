@@ -155,8 +155,9 @@ def write_log(path: Path, rows: list[dict]) -> None:
 
 def _retry(row: dict, answering: str) -> bool:
     """A Naukri questions job the bot may take again now that it answers questions (23 Dec 2026)."""
-    d = row.get("detail") or ""
-    return row["status"] == NEEDS_INPUT and (row.get("site") or "naukri") == "naukri" and (
+    d = re.sub(r"^easy-apply bot \(site's own match\); ", "", row.get("detail") or "")
+    # Hirist / iimjobs screening forms are answered too since 26 Dec 2026.
+    return row["status"] == NEEDS_INPUT and (row.get("site") or "naukri") in ("naukri", "hirist", "iimjobs") and (
         answering != "off" and d.startswith(("recruiter questions: open the job",
                                              "answered 0 recruiter question"))   # 23 Dec 7 pm: chat not seen
         or answering == "on" and "(check only" in d)
@@ -297,6 +298,9 @@ def apply_loop(settings: Settings, c: Candidate, todo: list[Pick], log: list[dic
                 if (status == NEEDS_INPUT and "questions" in detail and pick.site == "naukri"
                         and mode != "off" and not clicked_wall):
                     status, detail = _chat(page, site, c.prefs, mode, pick.site)
+                elif (status == NEEDS_INPUT and "questions" in detail and pick.site in ("hirist", "iimjobs")
+                        and mode != "off" and not clicked_wall):
+                    status, detail = _form(page, c.prefs, mode)
                 if clicked_wall:
                     status, detail = NEEDS_INPUT, f"clicked Apply, then a sign-in or check page: check by hand"
                     stopped = f"{pick.site}: {clicked_wall}"
@@ -333,6 +337,67 @@ def apply_loop(settings: Settings, c: Candidate, todo: list[Pick], log: list[dic
               f"repeats, open the site in the profile by hand (python -m jobhunter login {c.id} <site>).")
     print(f"{c.id}: {applied} applied now. Record: {path}")
     return applied
+
+
+
+FORM_Q = ".screening-question-container"
+
+
+def _form(page, prefs, mode: str) -> tuple[str, str]:
+    """Hirist / iimjobs "Job Application Screening": every question on one page (26 Dec 2026).
+    Answers come from the preferences only (answers.py); answers the site prefilled from the profile are
+    kept. A mandatory question without an answer leaves the job to the person; nothing is sent."""
+    from playwright.sync_api import Error as PlaywrightError
+    try:
+        page.wait_for_selector(FORM_Q, timeout=8000)
+    except PlaywrightError:
+        return NEEDS_INPUT, "recruiter questions: open the job, answer and submit"
+    blocks = page.locator(FORM_Q)
+    plan, done = [], []
+    for i in range(blocks.count()):
+        b = blocks.nth(i)
+        q = re.sub(r"^\s*\d+\.\s*", "", b.locator(".question-text").first.inner_text()).strip()
+        must = b.locator(".mandatory-question").count() > 0
+        box = b.locator("input[type=number], input[type=text], textarea")
+        pills, radios = b.locator("button.pill-option"), b.locator("input[type=radio]")
+        if (box.count() and box.first.input_value().strip()) or b.locator("button.pill-option.selected").count() \
+                or b.locator("input[type=radio]:checked, input[type=checkbox]:checked").count():
+            done.append(f"{q} -> (prefilled)")
+            continue
+        opts = [x.strip() for x in (pills.all_inner_texts() if pills.count() else
+                                    b.locator("label").all_inner_texts() if radios.count() else [])]
+        ans = answers.answer(q, opts, prefs)
+        if ans is None:
+            if must:
+                return NEEDS_INPUT, (f'recruiter questions: could not answer "{q}"'
+                                     + (f" (answered: {'; '.join(done)[:200]})" if done else "") + ": finish by hand")
+            continue
+        plan.append((b, q, ans, box, pills, radios))
+        done.append(f"{q} -> {ans}")
+    if mode == "check":
+        return NEEDS_INPUT, "(check only, nothing sent): would answer " + "; ".join(done)[:400]
+    try:
+        for b, q, ans, box, pills, radios in plan:
+            if box.count():
+                kind = box.first.get_attribute("type") or ""
+                value = (re.search(r"\d+(?:\.\d+)?", ans) or [ans])[0] if kind == "number" else ans
+                box.first.fill(str(value))
+            elif pills.count():
+                b.locator("button.pill-option", has_text=ans).first.click()
+            elif radios.count():
+                b.locator("label", has_text=ans).first.click()
+            page.wait_for_timeout(int(random.uniform(400, 1200)))
+        submit = page.get_by_role("button", name=re.compile(r"submit application", re.I))
+        if not submit.count() or not submit.first.is_enabled():
+            return NEEDS_INPUT, "answered the questions but Submit stayed off: open the job and check"
+        submit.first.click()
+        page.wait_for_timeout(6000)
+    except PlaywrightError as e:
+        return NEEDS_INPUT, f"recruiter questions: page error ({str(e).splitlines()[0][:80]}): finish by hand"
+    text = page.inner_text("body")[:20000]
+    if DONE.search(text) or "application successful" in text.lower():
+        return APPLIED, ""
+    return NEEDS_INPUT, f"answered {len(plan)} question(s) but could not confirm: open the job and check"
 
 
 CHAT = "._chatBotContainer"

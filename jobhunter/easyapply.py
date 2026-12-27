@@ -16,7 +16,7 @@ import re
 import time
 from datetime import date
 
-from . import rules
+from . import rules, skills
 from .apply_jobs import Pick, apply_loop, log_path, read_log, stop_marker
 from .config import Candidate, Settings
 
@@ -26,13 +26,21 @@ MAX_TRIES = 15     # jobs opened per run at most, so a run of question jobs cann
 
 
 def candidates(jobs, log: list[dict], prefs) -> list[Pick]:
-    tried = {r["url"] for r in log}
+    from .apply_jobs import _retry
+    last = {r["url"]: r for r in log}
+    # Tried before = skip, except a questions job the bot can now answer (one more try).
+    tried = {u for u, r in last.items() if not _retry(r, prefs.apply.answer_questions)
+             or sum(x["url"] == u for x in log) > 2}
     out = []
     for j in jobs:
         if j.url in tried or j.apply_how == "company site":
             continue
         if rules.location_bucket(j, prefs) is None:      # needs moving: never (P1)
             continue
+        if prefs.skills:      # built on a skill the person rated -1 (SAP, .NET...): never (26 Dec 2026, user)
+            an = skills.analyse(j.title, j.description, prefs.rated())
+            if an.drop or an.minus:
+                continue
         out.append(Pick(j.url, j.source, j.title, j.company))
     return out
 

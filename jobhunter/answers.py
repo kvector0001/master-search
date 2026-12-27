@@ -18,12 +18,18 @@ TOTAL = re.compile(r"\b(?:total|overall|relevant|professional|work|it|industry|s
 YES_NO_Q = re.compile(r"^\s*(?:do|have|are|did|can) you\b", re.I)
 SIMPLE = [  # (question pattern, screening_answers key)
     (re.compile(r"notice period|how soon can you join|joining time|when can you join", re.I), "notice_period"),
-    (re.compile(r"expected (?:ctc|salary|compensation|pay)|salary expectation", re.I), "expected_ctc"),
-    (re.compile(r"current (?:ctc|salary|compensation|pay)|present (?:ctc|salary)", re.I), "current_ctc"),
+    (re.compile(r"expected (?:ctc|salary|compensation|pay)|salary expectation|\bectc\b|salary are you expecting", re.I),
+     "expected_ctc"),
+    (re.compile(r"current (?:annual )?(?:ctc|salary|compensation|pay)|present (?:ctc|salary)|\byour ctc\b", re.I),
+     "current_ctc"),
     (re.compile(r"relocat", re.I), "willing_to_relocate"),
     (re.compile(r"current (?:location|city)|where are you (?:currently )?(?:based|located)", re.I), "current_location"),
     (re.compile(r"preferred (?:location|city)|location preference", re.I), "preferred_location"),
 ]
+# "Are you currently living in Bangalore?" / "Which location would you prefer to work from?" (26 Dec 2026)
+LIVES_IN = re.compile(r"(?:living|based|located|staying|reside|residing)\s+in\s+([A-Za-z ]+?)\s*\??$", re.I)
+WHERE_Q = re.compile(r"which (?:location|city)|prefer to work from|preferred (?:work )?location|location preference", re.I)
+CITY_WORDS = {"bengaluru": ("bengaluru", "bangalore", "blr")}
 # A question about a narrow field the preferences cannot know (mining, defence, a client's product).
 TOPIC = re.compile(r"\b(?:in|with|on|of|for)\s+(.+?)\s*\??\s*$", re.I)
 
@@ -52,6 +58,22 @@ def answer(question: str, options: list[str], prefs) -> str | None:
     sa = {k: v for k, v in (prefs.screening_answers or {}).items() if v not in (None, "")}
     rated = {g.casefold(): r for r, names in (prefs.skills or {}).items() for g in names}
     skill_years = {k.casefold(): v for k, v in (getattr(prefs, "skill_years", None) or {}).items()}
+    # The person's own answers to questions seen before (question_answers in the preferences): a phrase
+    # of the question -> the answer (26 Dec 2026). Longest phrase first, so the most specific wins.
+    own = {k.casefold(): v for k, v in (getattr(prefs, "question_answers", None) or {}).items() if v not in (None, "")}
+    for key in sorted(own, key=len, reverse=True):
+        if key in q.casefold():
+            return _pick(str(own[key]), options) if options else str(own[key])
+    homes = [a.city.casefold() for a in getattr(getattr(prefs, "location", None), "near_home", [])]
+    names = [w for h in homes for w in CITY_WORDS.get(h, (h,))]
+    if (m := LIVES_IN.search(q)) and names:
+        if any(w in m[1].casefold() for w in names):
+            return _pick("Yes", options) if options else "Yes"
+        return None
+    if WHERE_Q.search(q) and options and names:
+        hit = next((o for o in options if any(w in o.casefold() for w in names)), None)
+        if hit:
+            return hit
     for pat, key in SIMPLE:
         if pat.search(q):
             return _pick(sa.get(key), options) if sa.get(key) else None
