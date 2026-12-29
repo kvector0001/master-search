@@ -16,6 +16,7 @@ import re
 import time
 from datetime import date
 
+from .score import MIN_RELEVANT
 from . import rules, skills
 from .apply_jobs import Pick, apply_loop, log_path, read_log, stop_marker
 from .config import Candidate, Settings
@@ -40,6 +41,10 @@ def candidates(jobs, log: list[dict], prefs) -> list[Pick]:
         if prefs.skills:      # built on a skill the person rated -1 (SAP, .NET...): never (26 Dec 2026, user)
             an = skills.analyse(j.title, j.description, prefs.rated())
             if an.drop or an.minus:
+                continue
+            # The ad must name 3+ of the person's skills rated 3 or higher (29 Dec 2026, user: easy-apply
+            # had sent Dynamics, Reltio MDM and telecom roles), the same rule as the main search.
+            if an.relevant < MIN_RELEVANT:
                 continue
         out.append(Pick(j.url, j.source, j.title, j.company))
     return out
