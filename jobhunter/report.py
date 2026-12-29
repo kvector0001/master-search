@@ -241,8 +241,13 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
     data["sources"] = sources.for_page(settings, c.id)
     from . import employers
     data["employers"] = employers.for_page(settings, c.id)
-    data["applied_sheet"] = [{k: d.get(k, "") for k in ("applied on", "score", "title", "company", "site", "link",
-                                                         "how", "recorded from")} for d in sheet]
+    data["applied_sheet"] = [{k: d.get(k, "") for k in ("applied on", "status", "status on", "score", "title", "company",
+                                                         "site", "link", "how", "recorded from")} for d in sheet]
+    rp = applied_sheet.replies_path(settings, c.id)
+    try:
+        data["replies"] = json.loads(rp.read_text(encoding="utf-8")) if rp.is_file() else []
+    except ValueError:
+        data["replies"] = []
     data["local"] = not public   # the laptop copy can open the sign-in window; the phone copy cannot
     if public:
         data["autoapply"] = []

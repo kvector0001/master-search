@@ -19,8 +19,11 @@ from pathlib import Path
 
 from .config import Candidate, Settings
 
-HEADER = ["applied on", "score", "title", "company", "site", "link", "how", "recorded from", "note", "found on",
-          "your notes"]
+HEADER = ["applied on", "status", "status on", "score", "title", "company", "site", "link", "how", "recorded from",
+          "note", "found on", "your notes"]
+# What employers and recruiters answered (29 Dec 2026): one row per email, in the "<tab> replies" tab.
+REPLY_HEADER = ["date", "kind", "company", "title", "site", "applied job", "subject"]
+RANK = {"Offer": 5, "Interview": 4, "Shortlisted": 3, "Rejected": 2, "Recruiter interest": 1}
 OLD = {"how": "how", "note": "note"}   # first version had no "recorded from"
 
 
@@ -69,6 +72,11 @@ def same(a: dict, b: dict) -> bool:
     if a.get("link") and a.get("link") == b.get("link"):
         return True
     fa, fb = _firm(a.get("company", "")), _firm(b.get("company", ""))
+    if not fa and not fb and not a.get("link") and not b.get("link"):
+        # An email with no company or link (Indeed, Hirist): same site, title and date (29 Dec 2026 fix:
+        # these were added again on every run).
+        return bool(a.get("title")) and a.get("title", "").casefold() == b.get("title", "").casefold() \
+            and a.get("site") == b.get("site") and a.get("applied on") == b.get("applied on")
     short = min(len(fa), len(fb))
     if not fa or not fb or (fa != fb and (short < 3 or not (fa.startswith(fb) or fb.startswith(fa)))):
         return False
@@ -89,6 +97,65 @@ def _from_log(log: list[dict], saved: dict[str, dict]) -> list[dict]:
                     "recorded from": "page" if how(r["detail"]) == "you" else "bot",
                     "note": r["detail"], "found on": s.get("date_found", "")})
     return out
+
+
+def _replies(c: Candidate, sheet_rows: list[dict], saved: dict[str, dict] | None = None) -> tuple[list[dict] | None, str]:
+    """Interview / shortlist / rejection / recruiter-interest emails. Each is tied to an applied job
+    when the company (and the title, if the email names one) matches; that row's status is set from
+    the newest email, unless a newer status was typed in the sheet. Returns (replies, summary)."""
+    from .collectors import inbox_status
+    from .copies import same_job
+    try:
+        found = inbox_status.read(c.logins.JOB_ALERTS_EMAIL, c.logins.JOB_ALERTS_APP_PASSWORD.get_secret_value())
+    except Exception as e:
+        return None, f" (replies not read: {type(e).__name__})"
+    out = []
+    for g in sorted(found, key=lambda g: g.on):
+        row = None
+        fg = _firm(g.company)
+        if fg:
+            cands = [d for d in sheet_rows if (fd := _firm(d.get("company", ""))) and
+                     (fd == fg or (min(len(fd), len(fg)) >= 3 and (fd.startswith(fg) or fg.startswith(fd))))]
+            if g.title:
+                cands = [d for d in cands if d.get("title", "").casefold() == g.title.casefold()
+                         or same_job(d.get("title", ""), g.title)] or (cands if len(cands) == 1 else [])
+            row = cands[0] if len(cands) == 1 or (cands and g.title) else None
+        if row is None and g.kind in ("Rejected", "Interview", "Shortlisted") and fg and g.title:
+            # A reply proves an application the tool had not seen (applied on the company's site, say).
+            hit = next((r for r in (saved or {}).values() if _firm(r.get("company", "")).startswith(fg[:6])
+                        and (r["title"].casefold() == g.title.casefold() or same_job(r["title"], g.title))), {})
+            row = {"applied on": g.on, "score": str(hit.get("score", "")), "title": hit.get("title") or g.title,
+                   "company": g.company, "site": "company site" if g.site == "company" else g.site,
+                   "link": hit.get("url", ""), "how": "you", "recorded from": "email reply",
+                   "note": "applied date not known: this is the date of the reply", "found on": hit.get("date_found", "")}
+            sheet_rows.append(row)
+        if row is not None and (g.kind != "Recruiter interest" and g.on >= row.get("status on", "")
+                                or not row.get("status")):
+            row["status"], row["status on"] = ("Viewed" if g.kind == "Recruiter interest" else g.kind), g.on
+        out.append({"date": g.on, "kind": g.kind, "company": g.company, "title": g.title, "site": g.site,
+                    "applied job": (row.get("link") or row.get("title", "")) if row else "", "subject": g.subject})
+    out.sort(key=lambda r: (r["date"], RANK.get(r["kind"], 0)), reverse=True)
+    counts = {k: sum(r["kind"] == k for r in out) for k in RANK}
+    return out, ", replies: " + ", ".join(f"{n} {k.lower()}" for k, n in counts.items() if n) if out else ", no replies"
+
+
+def _write_replies(sh, name: str, replies: list[dict]) -> None:
+    import gspread
+    try:
+        ws = sh.worksheet(name)
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(name, rows=200, cols=len(REPLY_HEADER))
+    ws.clear()
+    ws.update([REPLY_HEADER] + [[r.get(h, "") for h in REPLY_HEADER] for r in replies], "A1", value_input_option="RAW")
+    try:
+        ws.format("A1:G1", {"textFormat": {"bold": True}})
+        ws.freeze(rows=1)
+    except Exception:
+        pass
+
+
+def replies_path(settings: Settings, candidate_id: str) -> Path:
+    return settings.output(candidate_id) / "replies.json"
 
 
 def _from_emails(c: Candidate, saved: dict[str, dict]) -> list[dict]:
@@ -154,6 +221,20 @@ def sync(settings: Settings, c: Candidate) -> str:
             # Rows the first version wrote (it had no "recorded from" column) came from applied.csv.
             d["recorded from"] = ("page" if d.get("how") == "you" else "bot") if d.get("note") else "added in sheet"
         sheet_rows.append(d)
+    # Rows that are one application (earlier runs added some twice) become one; blanks are filled
+    # from the copies, so notes typed on any copy are kept.
+    merged: list[dict] = []
+    for d in sheet_rows:
+        old = next((m for m in merged if same(m, d)), None)
+        if old is None:
+            merged.append(d)
+        else:
+            for k, v in d.items():
+                if v and not old.get(k):
+                    old[k] = v
+                elif k == "your notes" and v and v not in old[k]:
+                    old[k] += " | " + v
+    sheet_rows = merged
     # Links pasted in the sheet count as applied for the bot and the page too.
     log = read_log(log_path(settings, c.id))
     applied = {r["url"] for r in log if r["status"] == "Applied"}
@@ -177,16 +258,20 @@ def sync(settings: Settings, c: Candidate) -> str:
             for k, v in n.items():
                 if v and not old.get(k):
                     old[k] = v
+    replies, reply_note = _replies(c, sheet_rows, saved)
     sheet_rows.sort(key=lambda d: d.get("applied on", ""), reverse=True)
     ws.clear()
     ws.update([HEADER] + [[d.get(h, "") for h in HEADER] for d in sheet_rows], "A1", value_input_option="RAW")
     try:
-        ws.format("A1:K1", {"textFormat": {"bold": True}})
+        ws.format("A1:M1", {"textFormat": {"bold": True}})
         ws.freeze(rows=1)
     except Exception:
         pass
+    if replies is not None:
+        _write_replies(sh, f"{tab} replies", replies)
+        replies_path(settings, c.id).write_text(json.dumps(replies, ensure_ascii=False, indent=0), encoding="utf-8")
     p = json_path(settings, c.id)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(sheet_rows, ensure_ascii=False, indent=0), encoding="utf-8")
     return (f"{len(sheet_rows)} applied jobs in the sheet tab '{tab}', {added} new"
-            + (f", {added_links} links pasted there recorded" if added_links else "") + mail_note)
+            + (f", {added_links} links pasted there recorded" if added_links else "") + mail_note + reply_note)

@@ -819,6 +819,7 @@ function render() {
   const v = VIEWS.find(x => x[0] === view);
   $('rh').textContent = `${v[1]}: ${rows.length} job${rows.length === 1 ? '' : 's'}`;
   const list = $('list'); list.replaceChildren();
+  if (view === 'Applied' && (D.replies || []).length) list.append(repliesBox());
   if (view === 'Applied' && (D.applied_sheet || []).length) list.append(appliedTable());
   if (!rows.length) {
     list.append(el('div', 'empty', !D.rows.length ? 'No jobs found yet. The next search will fill this page.'
@@ -835,18 +836,39 @@ function render() {
 }
 
 // The Applied Jobs sheet: every application, wherever it was made (25 Dec 2026).
+const STATUS_ICON = {Offer: '🎉', Interview: '📞', Shortlisted: '⭐', Rejected: '✖', Viewed: '👀', 'Recruiter interest': '👀'};
+function repliesBox() {
+  // Replies from employers and recruiters, read from Gmail each morning (29 Dec 2026).
+  const rows = D.replies, box = el('details', 'box'); box.open = true;
+  const n = k => rows.filter(r => r.kind === k).length;
+  const parts = ['Interview', 'Shortlisted', 'Rejected', 'Recruiter interest'].filter(k => n(k)).map(k => `${STATUS_ICON[k]} ${n(k)} ${k.toLowerCase()}`);
+  box.append(el('summary', '', `📬 Replies from employers and recruiters (last 45 days): ${parts.join(' · ')}`));
+  const wrap = el('div', ''); wrap.style.cssText = 'padding:0 16px 14px;overflow:auto';
+  const t = el('table', ''), h = el('tr', '');
+  for (const x of ['Date', 'What', 'Company', 'Job', 'Via', 'Email subject']) h.append(el('th', '', x));
+  t.append(h);
+  for (const r of rows) {
+    const tr = el('tr', '');
+    tr.append(el('td', '', fmtDate(r.date)), el('td', '', `${STATUS_ICON[r.kind] || ''} ${r.kind}`), el('td', '', r.company || ''),
+              el('td', '', r.title || ''), el('td', '', nice(r.site || '')), el('td', '', r.subject || ''));
+    t.append(tr);
+  }
+  wrap.append(t); box.append(wrap);
+  return box;
+}
 function appliedTable() {
   const rows = D.applied_sheet, box = el('details', 'box'); box.open = true;
   box.append(el('summary', '', `All applications in the Applied Jobs sheet: ${rows.length} (bot, easy-apply, page, Gmail, added in the sheet)`));
   const wrap = el('div', ''); wrap.style.cssText = 'padding:0 16px 14px;overflow:auto';
   const t = el('table', ''), h = el('tr', '');
-  for (const x of ['Applied on', 'Score', 'Title', 'Company', 'Site', 'How', 'Recorded from']) h.append(el('th', '', x));
+  for (const x of ['Applied on', 'Status', 'Score', 'Title', 'Company', 'Site', 'How', 'Recorded from']) h.append(el('th', '', x));
   t.append(h);
   for (const d of rows) {
     const tr = el('tr', ''), tt = el('td', '');
     if (d.link) { const a = el('a', '', d.title || d.link); a.href = safe(d.link); a.target = '_blank'; a.rel = 'noopener noreferrer'; tt.append(a); }
     else tt.textContent = d.title;
-    tr.append(el('td', '', fmtDate(d['applied on'])), el('td', '', d.score || ''), tt, el('td', '', d.company),
+    const stc = el('td', '', d.status ? `${STATUS_ICON[d.status] || ''} ${d.status}` + (d['status on'] ? ` (${fmtDate(d['status on'])})` : '') : '');
+    tr.append(el('td', '', fmtDate(d['applied on'])), stc, el('td', '', d.score || ''), tt, el('td', '', d.company),
               el('td', '', nice(d.site || '')), el('td', '', d.how || ''), el('td', '', d['recorded from'] || ''));
     t.append(tr);
   }
