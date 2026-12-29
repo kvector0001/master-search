@@ -80,7 +80,12 @@ def test_auto_pick_rules():
     assert score.auto_pick_ok(good, score.Verdict(score=70, top_title=True, cv_share=0.8, penalties=["x"]), prefs) == "has minus points"
     assert score.auto_pick_ok(good, score.Verdict(score=70, top_title=True, cv_share=0.4), prefs) == "CV match under 50%"
     good.apply_how = "questions"
-    assert score.auto_pick_ok(good, v, prefs) == "not one-click apply"
+    prefs.apply.answer_questions = "off"
+    assert score.auto_pick_ok(good, v, prefs).startswith("recruiter questions")
+    prefs.apply.answer_questions = "on"
+    assert score.auto_pick_ok(good, v, prefs) == ""
+    good.apply_how = "company site"
+    assert score.auto_pick_ok(good, v, prefs) == "applies on the company's site"
 
 
 def test_apply_link_accepts_only_an_active_candidate(capsys):

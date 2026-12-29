@@ -337,8 +337,12 @@ def auto_pick_ok(job: Job, v: Verdict, prefs: Preferences, km: float | None = No
         return "not a site the tool applies on"
     if v.location_bucket == "check location" and not _place_ok(job, prefs, km):
         return "place not confirmed"    # P1: never auto-apply where he may have to relocate
-    if job.source == "naukri" and job.apply_how != "one-click":
-        return "not one-click apply"
+    if job.source == "naukri" and job.apply_how == "company site":
+        return "applies on the company's site"
+    if job.source == "naukri" and job.apply_how == "questions" and getattr(prefs.apply, "answer_questions", "off") != "on":
+        # 29 Dec 2026: with the bot answering recruiter questions (D3 revised 23 Dec), question jobs
+        # may be picked too; it still stops at a question it cannot answer or skip.
+        return "recruiter questions (the bot does not answer them for this person)"
     if not job.description:
         return "full ad not read"
     if v.score < rule.min_score:
