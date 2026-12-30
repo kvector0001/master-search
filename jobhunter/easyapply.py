@@ -30,7 +30,8 @@ def candidates(jobs, log: list[dict], prefs) -> list[Pick]:
     from .apply_jobs import _retry
     last = {r["url"]: r for r in log}
     # Tried before = skip, except a questions job the bot can now answer (one more try).
-    tried = {u for u, r in last.items() if not _retry(r, prefs.apply.answer_questions)
+    tries = {u: sum(1 for r in log if r["url"] == u) for u in last}
+    tried = {u for u, r in last.items() if not _retry(r, prefs.apply.answer_questions, prefs, tries[u])
              or sum(x["url"] == u for x in log) > 2}
     out = []
     for j in jobs:

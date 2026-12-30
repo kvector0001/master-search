@@ -302,6 +302,10 @@ class Apply(Strict):
     answer_questions: Literal["off", "check", "on"] = "off"
     # easyapply.py (25 Dec 2026): jobs a day from iimjobs/Hirist's own matches, not the page's scores; 0 = off
     easy_apply_per_day: int = Field(default=0, ge=0, le=10)
+    # naukri_profile.py (30 Dec 2026): headline touch, CV re-upload, recruiter actions, application
+    # status, job invites once a day. off; check = read and save the pages, change nothing; on = also
+    # steps 1 and 2 (the only changes it makes).
+    profile_refresh: Literal["off", "check", "on"] = "off"
 
     @field_validator("auto_apply_on")
     @classmethod

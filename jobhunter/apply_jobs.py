@@ -153,9 +153,14 @@ def write_log(path: Path, rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def _retry(row: dict, answering: str) -> bool:
+def _retry(row: dict, answering: str, prefs=None, tries: int = 0) -> bool:
     """A Naukri questions job the bot may take again now that it answers questions (23 Dec 2026)."""
     d = re.sub(r"^easy-apply bot \(site's own match\); ", "", row.get("detail") or "")
+    # 30 Dec 2026: a job that stopped on a question the person has since answered in the preferences
+    # is tried again (at most 4 tries in all).
+    q = re.match(r'recruiter questions: could not answer "(.+?)"', d)
+    if q and prefs is not None and answering == "on" and tries < 4 and row["status"] == NEEDS_INPUT:
+        return answers.answer(q[1], [], prefs) is not None
     # Hirist / iimjobs screening forms are answered too since 26 Dec 2026.
     return row["status"] == NEEDS_INPUT and (row.get("site") or "naukri") in ("naukri", "hirist", "iimjobs") and (
         answering != "off" and d.startswith(("recruiter questions: open the job",
@@ -164,14 +169,16 @@ def _retry(row: dict, answering: str) -> bool:
 
 
 def to_do(picks: list[Pick], log: list[dict], cap: int, today: str, sites: list[str],
-          answering: str = "off") -> list[Pick]:
+          answering: str = "off", prefs=None) -> list[Pick]:
     """Picks not yet applied to, on allowed sites, within what is left of each site's cap today.
 
     Needs-input jobs are not retried (the person finishes them by hand), except recruiter-question
     jobs once the bot answers questions: once in check mode, once more when it is switched on.
     """
     last = {r["url"]: r for r in log}
-    done = {u for u, r in last.items() if r["status"] in (APPLIED, NEEDS_INPUT) and not _retry(r, answering)}
+    tries = {u: sum(1 for r in log if r["url"] == u) for u in last}
+    done = {u for u, r in last.items() if r["status"] in (APPLIED, NEEDS_INPUT)
+            and not _retry(r, answering, prefs, tries[u])}
     done |= {r["url"] for r in log if r["status"] == APPLIED}
     # Only applications actually sent count: "already applied on Naukri" rows (detail set) do not.
     used = {s: sum(1 for r in log if r["status"] == APPLIED and not r.get("detail") and r["on"] == today
@@ -196,8 +203,7 @@ def outcome(site: str, button: str, after: str = "") -> tuple[str, str]:
     if not after:
         return WOULD_APPLY, ""
     text = after.lower()
-    if re.search(r"successfully applied|you have applied|application (has been )?(sent|submitted)|"
-                 r"applied successfully", text):
+    if DONE.search(text):
         return APPLIED, ""
     if re.search(r"recruiter'?s? questions?|answer (a few|the following|these|some) questions|"
                  r"chatbot|screening questions?|questionnaire", text):
@@ -228,7 +234,7 @@ def run(settings: Settings, c: Candidate, *, dry_run: bool = False, only: str | 
     path = log_path(settings, c.id)
     log = read_log(path)
     cap = c.prefs.apply.daily_apply_cap
-    todo = to_do(picks, log, cap, today, sites, c.prefs.apply.answer_questions)
+    todo = to_do(picks, log, cap, today, sites, c.prefs.apply.answer_questions, c.prefs)
     print(f"{c.id}: {mine} picked by you{f' in {source.name}' if source else ''}, "
           f"{len(picks) - mine} auto-picked, {len(todo)} to do now on "
           f"{', '.join(sites) or 'no site'} (cap {cap} a day per site)"
@@ -402,7 +408,9 @@ def _form(page, prefs, mode: str) -> tuple[str, str]:
 
 CHAT = "._chatBotContainer"
 DONE = re.compile(r"successfully applied|you have applied|application (has been )?(sent|submitted)|"
-                  r"applied successfully", re.I)
+                  r"applied successfully|\bapplied to [\"“]|apply confirmation", re.I)
+# 30 Dec 2026: after the last question Naukri opens an "Apply Confirmation" page ('Applied to "<title>"');
+# the bot had logged those as "could not confirm" (Caterpillar MineStar, 24 Dec, was applied).
 
 
 def _chat_state(page) -> tuple[str, list[str]]:
@@ -446,7 +454,9 @@ def _chat(page, site: Site, prefs, mode: str, site_name: str, max_q: int = 12) -
             return NEEDS_INPUT, f"recruiter questions: the chat did not take \"{reply}\" for \"{question[:80]}\""
     print("    answered: " + " | ".join(said))
     page.wait_for_timeout(3000)
-    after = page.inner_text("body")[:20000]
+    after = page.title() + "\n" + page.inner_text("body")[:20000]
+    if "saveApply" in page.url or "apply-confirmation" in page.url.lower():
+        after += "\napplied successfully"
     now, _ = _button(page, site)
     if re.search(site.applied, now, re.I):
         after += "\napplied successfully"

@@ -36,6 +36,8 @@ if "%RC%"=="0" (
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" apply
   echo Easy-apply: up to 5 jobs from iimjobs and Hirist's own matches.
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" easyapply
+  echo Naukri profile: headline touch, CV re-upload, recruiter actions, application status, job invites.
+  "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" profile
 )
 rem Update the PIN-locked phone site (skipped with a note if publish_pins.env is missing).
 "%PY%" -m jobhunter --log "%LOG%" publish

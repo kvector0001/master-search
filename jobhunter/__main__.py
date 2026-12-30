@@ -959,6 +959,9 @@ def main() -> int:
     p.add_argument("link")
     p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY)")
     p.add_argument("candidate")
+    p = sub.add_parser("profile", help="Naukri profile once a day: headline touch, CV re-upload, recruiter actions, "
+                                       "application status, job invites (apply.profile_refresh)")
+    p.add_argument("candidate", nargs="?")
     p = sub.add_parser("easyapply", help="easy-apply to the jobs iimjobs and Hirist match to the person (easy_apply_per_day)")
     p.add_argument("candidate", nargs="?")
     p.add_argument("--dry-run", action="store_true", help="list the jobs it would try; send nothing")
@@ -993,6 +996,19 @@ def main() -> int:
                 if c.prefs.apply.easy_apply_per_day:
                     easyapply.run(settings, c, per_day=c.prefs.apply.easy_apply_per_day, dry_run=args.dry_run)
                     report.write(settings, c)
+        elif args.command == "profile":
+            from . import naukri_profile
+            for c in ([load_candidate(args.candidate, settings)] if args.candidate else load_active_candidates(settings)):
+                mode = c.prefs.apply.profile_refresh
+                if mode == "off":
+                    continue
+                print(f"{c.id}: Naukri profile ({mode}{', nothing changed' if mode == 'check' else ''}) "
+                      "- Edge opens; please leave it alone", flush=True)
+                done = settings.runtime_dir / "logs" / "naukri_profile" / f"{c.id}_last_run.txt"
+                if mode == "on" and done.is_file() and done.read_text(encoding="utf-8").startswith(date.today().isoformat()):
+                    print(f"{c.id}: already done today"); continue
+                for line in naukri_profile.run(settings, c, mode):
+                    print("  " + line)
         elif args.command == "sheet":
             _sync_sheets(settings, [load_candidate(args.candidate, settings)] if args.candidate
                          else load_active_candidates(settings))
