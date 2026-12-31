@@ -266,6 +266,10 @@ class Match(Strict):
     # Scoring 2: these titles get full role fit; other wanted titles get less. [] = all equal.
     top_titles: list[str] = []
     penalties: list[Penalty] = []
+    # Scoring 3 filters (31 Dec 2026), on by default (PR). Off for a person whose wanted roles are often
+    # planning or analytics manager jobs whose ads do not talk about leading people, or "Lead" titles.
+    require_people_leadership: bool = True     # drop ads with no sign of leading people
+    drop_lead_titles: bool = True              # drop "Lead ..." titles as a step down (not his own titles)
 
 
 class Compensation(Strict):

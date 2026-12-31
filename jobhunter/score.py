@@ -478,14 +478,15 @@ def _check_v3(job: Job, prefs: Preferences, v: Verdict, years, text: str, cvs: d
     lead, lead_says = skills.leadership_fit(ad) if full else (0.5, "ad not read")
     level, v.level = skills.level_fit(job.title)
     # Filters (21 Dec 2026): a lead-level title, an individual-contributor role, no people leadership.
-    if v.level == "step down":
+    if v.level == "step down" and prefs.match.drop_lead_titles:
         v.dropped = "a step down (lead-level title)"
         return v
     hands = skills.hands_on_minus(ad) if full else None
     if hands and hands[1] <= -10:
         v.dropped = hands[0]
         return v
-    if full and not skills.people_signs(ad) and not SENIOR_IC_TITLE.search(job.title or ""):
+    if full and prefs.match.require_people_leadership and not skills.people_signs(ad) \
+            and not SENIOR_IC_TITLE.search(job.title or ""):
         v.dropped = "no people leadership in the ad"
         return v
     years_says = experience_fit(years, prefs)[1]

@@ -223,3 +223,80 @@ salesforce:
 mainframe:
   kind: stack
   words: [mainframe, mainframes, "=COBOL", "=CICS", "=JCL", z/OS]
+
+# 31 Dec 2026: BI, analytics, supply chain and finance groups (from Vector's CV). Unrated groups do not
+# count for anyone, so these change nothing for a person who has not rated them.
+power bi:
+  words: [Power BI, PowerBI, "=DAX", Power Query, Power BI dashboards, Power Pivot]
+sql:
+  words: ["=SQL", "=T-SQL", MySQL, PostgreSQL, SQL Server, SQL queries, "=BigQuery"]
+excel and vba:
+  words: [Advanced Excel, MS Excel, Microsoft Excel, Excel, "=VBA", Excel macros, macros, pivot tables]
+bi tools:
+  words: [Tableau, Qlik, QlikView, Qlik Sense, Looker, Looker Studio, "=MicroStrategy", "=SSRS", Spotfire]
+business intelligence:
+  words: [business intelligence, "=BI", dashboards, dashboard, reporting, MIS, data visualization,
+          data visualisation, self-service analytics, analytics, insights, KPI dashboards]
+data governance:
+  words: [data governance, data quality, master data, single source of truth, data pipelines, data pipeline,
+          data integration, data catalog, data stewardship]
+process automation:
+  words: [process automation, automation, "=RPA", workflow automation, Power Automate, automated reporting]
+data modelling:
+  words: [data modelling, data modeling, data model, data models, star schema, dimensional modelling,
+          dimensional modeling, semantic model, data mart, data marts]
+forecasting models:
+  words: [forecasting models, forecast models, predictive models, predictive analytics, statistical forecasting,
+          time series, time-series, ML-driven forecasting, forecast accuracy]
+demand planning:
+  kind: domain
+  words: [demand planning, demand forecasting, demand planner, demand sensing, forecasting, forecast]
+supply planning:
+  kind: domain
+  words: [supply planning, supply planner, replenishment, distribution planning, allocation, "=DRP",
+          supply chain planning, network planning]
+inventory planning:
+  kind: domain
+  words: [inventory planning, inventory management, inventory optimization, inventory optimisation, stock levels,
+          ageing, aging stock, liquidation, slow movers, slow-moving, safety stock, stock-outs, stockouts]
+merchandise planning:
+  kind: domain
+  words: [merchandise planning, merchandising, buy planning, buying, assortment planning, "=OTB", open-to-buy,
+          open to buy, range planning, sell-through]
+warehouse operations:
+  words: [warehouse operations, warehousing, warehouse, "=WMS", warehouse management, fulfilment, fulfillment,
+          inbound, outbound, logistics]
+s&op:
+  kind: domain
+  words: ["=S&OP", "=S & OP", sales and operations planning, "=IBP", integrated business planning]
+supply chain:
+  kind: industry
+  words: [supply chain, supply chain management, "=SCM", procurement, sourcing, planning]
+retail and consumer:
+  kind: industry
+  words: [retail, apparel, fashion, footwear, "=FMCG", "=CPG", consumer goods, consumer products, lifestyle,
+          sportswear, brands]
+ecommerce and omnichannel:
+  words: [e-commerce, ecommerce, e-com, omnichannel, omni-channel, marketplace, marketplaces, D2C, direct to consumer]
+financial modelling:
+  words: [financial modelling, financial modeling, financial models, valuation, business case, business cases,
+          scenario analysis, sensitivity analysis]
+investment banking:
+  words: [investment banking, "=M&A", mergers and acquisitions, due diligence, deal structuring]
+strategy and consulting:
+  words: [strategy, strategic planning, corporate strategy, consulting, management consulting, business strategy]
+risk modelling:
+  words: [risk modelling, risk modeling, credit risk, market risk, risk analytics]
+program management:
+  kind: practice
+  words: [program management, programme management, project management, "=PMO", project planning,
+          program manager, project manager]
+digital transformation:
+  words: [digital transformation, business transformation, transformation programs, transformation programmes,
+          process improvement, change management]
+software development:
+  kind: stack
+  words: [software development, software engineering, coding, programming, full stack, full-stack]
+sales:
+  kind: duty
+  words: [business development, sales targets, quota, revenue generation, lead generation, "=BD", selling]
