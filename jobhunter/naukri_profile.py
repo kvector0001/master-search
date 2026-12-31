@@ -1,7 +1,7 @@
 """Naukri profile, once a day, in the person's own signed-in Edge profile (30 Dec 2026, user's request).
 
 Five small steps:
-  1. headline: add or take away one full stop at the end of the resume headline and save it
+  1. summary: add or take away one full stop at the end of the profile summary and save it
      (the words never change; Naukri counts it as a profile update)
   2. cv: upload the current CV again (cv_variants[0] as a PDF next to the .docx)
   3. recruiter actions: who viewed or contacted the profile
@@ -56,16 +56,16 @@ def _text(page) -> str:
 
 
 def _headline(page, mode: str) -> str:
-    """Toggle one full stop at the end of the resume headline. '' when it could not be done."""
-    box = page.locator("div.widgetHead:has-text('Resume headline'), span:has-text('Resume headline')").first
+    """Toggle one full stop at the end of the profile summary (31 Dec 2026: Naukri's new profile page
+    has no separate resume-headline box; the summary is the text block it shows). '' if not done."""
+    box = page.locator("#profile-section-profile-summary").first
     if not box.count():
-        return "headline section not found"
-    widget = box.locator("xpath=ancestor::div[contains(@class,'widget') or contains(@class,'card')][1]")
-    edit = widget.locator(".edit, .editIcon, [class*='edit']").first
+        return "profile summary section not found"
+    edit = box.locator("span.cursor-pointer").first
     if not edit.count():
-        return "headline edit button not found"
+        return "profile summary edit button not found"
     if mode != "on":
-        return "check only: headline found, nothing changed"
+        return "check only: profile summary and its edit button found, nothing changed"
     edit.click()
     page.wait_for_timeout(random.randint(1500, 2500))
     area = page.locator("textarea").first
@@ -86,7 +86,8 @@ def _headline(page, mode: str) -> str:
 def _cv(page, mode: str, pdf: Path | None) -> str:
     if not pdf:
         return "no PDF of the CV found"
-    upload = page.locator("input[type=file]").first
+    # input#resume, not the first file box: that one is the profile photo (31 Dec 2026)
+    upload = page.locator("input#resume[type=file]").first
     if not upload.count():
         return "CV upload box not found"
     if mode != "on":
