@@ -248,6 +248,11 @@ def build(settings: Settings, c: Candidate, public: bool = False) -> str:
         data["replies"] = json.loads(rp.read_text(encoding="utf-8")) if rp.is_file() else []
     except ValueError:
         data["replies"] = []
+    from . import naukri_profile
+    try:
+        data["profile_refresh"] = naukri_profile.tracker(settings, c)
+    except (OSError, ValueError, KeyError):
+        data["profile_refresh"] = {}
     data["local"] = not public   # the laptop copy can open the sign-in window; the phone copy cannot
     if public:
         data["autoapply"] = []

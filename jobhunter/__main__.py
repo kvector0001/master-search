@@ -1019,6 +1019,11 @@ def main() -> int:
                     print(f"{c.id}: already done today"); continue
                 for line in naukri_profile.run(settings, c, mode):
                     print("  " + line)
+                t = naukri_profile.tracker(settings, c)
+                print(f"  tracker: {t['edits_7_days']} confirmed edit(s) in 7 days, last {t['last_edit'] or 'none yet'}"
+                      + (f", next {t['next_edit']}" if t["next_edit"] else ""))
+                if t["warning"]:
+                    print(f"  ⚠ {c.id}: Naukri profile refresh - {t['warning']}")
         elif args.command == "sheet":
             _sync_sheets(settings, [load_candidate(args.candidate, settings)] if args.candidate
                          else load_active_candidates(settings))

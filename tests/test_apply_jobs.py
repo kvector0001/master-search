@@ -160,3 +160,52 @@ def test_current_employer_written_without_spaces_is_excluded():
     j = job()
     j.company = "AcmeBank"
     assert rules.excluded(j, prefs)
+
+
+# ---------- Naukri profile refresh: every 2-3 days, and the tracker (1 Jan 2027) ----------
+
+from datetime import date as _date
+
+from jobhunter import naukri_profile
+
+
+def _tracker(monkeypatch, rows, mode="on", days=(2, 3), today=_date(2027, 1, 10)):
+    from types import SimpleNamespace
+    monkeypatch.setattr(naukri_profile, "log_rows", lambda settings, cid: rows)
+    c = SimpleNamespace(id="PR-MS", prefs=SimpleNamespace(apply=SimpleNamespace(profile_refresh=mode, profile_edit_days=days)))
+    return naukri_profile.tracker(None, c, today)
+
+
+def test_profile_edit_due_after_the_gap(monkeypatch):
+    rows = [{"date": "2027-01-08", "mode": "on", "edited": "yes", "next edit on": "2027-01-11"},
+            {"date": "2027-01-09", "mode": "on", "edited": "no", "next edit on": "2027-01-11"}]
+    monkeypatch.setattr(naukri_profile, "log_rows", lambda settings, cid: rows)
+    assert naukri_profile.next_edit(None, "PR-MS") == _date(2027, 1, 11)
+    t = _tracker(monkeypatch, rows)
+    assert t["edits_7_days"] == 1 and t["next_edit"] == "2027-01-11" and not t["warning"]
+
+
+def test_unconfirmed_edit_is_due_again_and_warned(monkeypatch):
+    rows = [{"date": "2027-01-09", "mode": "on", "edited": "tried", "summary": "saved - NOT confirmed", "cv": "sent"}]
+    monkeypatch.setattr(naukri_profile, "log_rows", lambda settings, cid: rows)
+    assert naukri_profile.next_edit(None, "PR-MS") is None
+    assert "not confirmed" in _tracker(monkeypatch, rows)["warning"]
+
+
+def test_tracker_warns_when_edits_stop(monkeypatch):
+    rows = [{"date": "2027-01-02", "mode": "on", "edited": "yes", "next edit on": "2027-01-04"},
+            {"date": "2027-01-09", "mode": "on", "edited": "no", "next edit on": "2027-01-04"}]
+    assert "no confirmed edit since" in _tracker(monkeypatch, rows)["warning"]
+    assert "not run since" in _tracker(monkeypatch, rows[:1] + [dict(rows[1], date="2027-01-06", edited="yes",
+                                                                       **{"next edit on": "2027-01-08"})])["warning"]
+    assert _tracker(monkeypatch, [], mode="check")["warning"] == ""
+
+
+def test_profile_edit_days_must_make_sense():
+    import pytest
+    from jobhunter.config import load_candidate, load_settings
+    apply = load_candidate("PR-MS", load_settings()).prefs.apply
+    assert apply.profile_refresh == "on" and apply.profile_edit_days == (2, 3)
+    base = apply.model_dump()
+    with pytest.raises(Exception):
+        type(apply)(**dict(base, profile_edit_days=[3, 2]))

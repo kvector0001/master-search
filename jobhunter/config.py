@@ -310,6 +310,16 @@ class Apply(Strict):
     # status, job invites once a day. off; check = read and save the pages, change nothing; on = also
     # steps 1 and 2 (the only changes it makes).
     profile_refresh: Literal["off", "check", "on"] = "off"
+    # 1 Jan 2027 (user): the two edits every 2-3 days, not daily: the gap to the next edit is picked at
+    # random between these two numbers of days. The pages are still read every day.
+    profile_edit_days: tuple[int, int] = (1, 1)
+
+    @field_validator("profile_edit_days")
+    @classmethod
+    def _edit_gap(cls, v):
+        if not 1 <= v[0] <= v[1] <= 14:
+            raise ValueError("profile_edit_days: two whole days, smallest first, 1 to 14, e.g. [2, 3]")
+        return v
 
     @field_validator("auto_apply_on")
     @classmethod
