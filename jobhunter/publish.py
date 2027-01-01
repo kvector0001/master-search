@@ -100,15 +100,80 @@ def build_site(settings: Settings, candidates: list[Candidate], folder: Path) ->
         box = seal(report.build(settings, c, public=True), allowed, salts)
         blob = json.dumps(box).replace("<", "\\u003c")
         (folder / f"{c.id}.html").write_text(
-            LOCKED.replace("__ID__", c.id).replace("__BOX__", blob), encoding="utf-8")
+            LOCKED.replace("__APP__", APP_HEAD).replace("__ID__", c.id).replace("__BOX__", blob), encoding="utf-8")
         ids.append(c.id)
     salt_file.write_text(json.dumps(saved, indent=1), encoding="utf-8")
     links = "\n".join(f'<a class="who" href="{i}.html">{i.split("-")[0]}<span>{i}</span></a>' for i in ids)
     (folder / "index.html").write_text(
-        INDEX.replace("__LINKS__", links).replace("__BUILT__", datetime.now().strftime("%d %b %Y, %H:%M")),
+        INDEX.replace("__APP__", APP_HEAD).replace("__LINKS__", links).replace("__BUILT__", datetime.now().strftime("%d %b %Y, %H:%M")),
         encoding="utf-8")
     (folder / ".nojekyll").write_text("", encoding="utf-8")
+    write_app_files(folder)
     return ids
+
+
+# ---------- install as an app (1 Jan 2027: the phone offered only a shortcut) ----------
+# A web-app manifest, icons and a small service worker let Chrome offer "Install app" and iPhone
+# "Open as Web App". An installed app also keeps its stored PIN key: browsers clear a plain
+# site's storage more readily. The service worker only keeps a copy of the (encrypted) pages,
+# so the last copy opens without a network; it never sees a PIN or the page key.
+
+MANIFEST = {
+    "name": "Job shortlists", "short_name": "Jobs", "start_url": "./", "scope": "./",
+    "display": "standalone", "background_color": "#f5f6f8", "theme_color": "#2456c9",
+    "icons": [{"src": f"icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any maskable"}
+              for n in (192, 512)],
+}
+
+SERVICE_WORKER = """// Master Search phone site: network first, the last copy when offline (pages are encrypted).
+const CACHE = 'ms-pages-v1';
+self.addEventListener('install', e => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request)));
+});
+"""
+
+APP_HEAD = ('<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2456c9">'
+            '<link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes">'
+            '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Jobs">'
+            "<script>if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>")
+
+
+def _png(n: int) -> bytes:
+    """The app icon: a white job card with two lines on the site's blue, inside the safe zone."""
+    import struct
+    import zlib
+    blue, white, pale = (36, 86, 201), (255, 255, 255), (190, 205, 240)
+    rows = []
+    for y in range(n):
+        row = bytearray([0])
+        for x in range(n):
+            fx, fy = x / n, y / n
+            c = blue
+            if 0.27 <= fx <= 0.73 and 0.31 <= fy <= 0.69:
+                c = white
+                if 0.34 <= fx <= 0.66 and (0.41 <= fy <= 0.46 or 0.53 <= fy <= 0.58 and fx <= 0.56):
+                    c = pale
+            elif 0.42 <= fx <= 0.58 and 0.25 <= fy < 0.31 and not (0.46 <= fx <= 0.54 and fy >= 0.27):
+                c = white                           # the card's handle: a small job bag
+            row += bytes(c)
+        rows.append(bytes(row))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+
+def write_app_files(folder: Path) -> None:
+    (folder / "manifest.webmanifest").write_text(json.dumps(MANIFEST, indent=1), encoding="utf-8")
+    (folder / "sw.js").write_text(SERVICE_WORKER, encoding="utf-8")
+    for n in (192, 512):
+        (folder / f"icon-{n}.png").write_bytes(_png(n))
 
 
 def _git(folder: Path, *args: str) -> str:
@@ -145,7 +210,7 @@ def _has_commit(folder: Path) -> bool:
 
 INDEX = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Job shortlists</title>
+<meta name="robots" content="noindex,nofollow">__APP__<title>Job shortlists</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f5f6f8;color:#1b1f24}
 main{max-width:480px;margin:0 auto;padding:32px 20px}h1{font-size:22px;margin:0 0 4px}p{color:#5b6573;margin:0 0 24px}
 .who{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #d9dee5;
@@ -158,7 +223,7 @@ __LINKS__
 
 LOCKED = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Jobs - __ID__</title>
+<meta name="robots" content="noindex,nofollow">__APP__<title>Jobs - __ID__</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f5f6f8;color:#1b1f24}
 main{max-width:360px;margin:0 auto;padding:48px 20px;text-align:center}h1{font-size:22px;margin:0 0 20px}
 input{font-size:24px;letter-spacing:6px;text-align:center;width:100%;box-sizing:border-box;padding:12px;
@@ -208,11 +273,36 @@ document.getElementById('f').onsubmit = async e => {
   e.preventDefault(); if (opening) return; const msg = document.getElementById('msg'); msg.style.color = '#5b6573'; msg.textContent = 'Opening…';
   const got = await unlock(document.getElementById('pin').value);
   if (!got) { msg.style.color = '#b42318'; msg.textContent = 'Wrong PIN'; return; }
-  if (document.getElementById('keep').checked) localStorage.setItem(STORE, btoa(String.fromCharCode(...got.raw)));
+  if (document.getElementById('keep').checked) await remember(btoa(String.fromCharCode(...got.raw)));
   await openWith(got.page);
 };
+// The PIN-made key is kept twice (localStorage and IndexedDB) and the browser is asked to keep this
+// site's storage, so a cleared or evicted copy does not mean typing the PIN again (1 Jan 2027).
+function db() {
+  return new Promise((ok, no) => { const r = indexedDB.open('ms-keys', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+}
+async function dbDo(mode, fn) {
+  try { const d = await db(); return await new Promise(ok => { const q = fn(d.transaction('k', mode).objectStore('k'));
+    q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch (e) { return null; }
+}
+async function remember(v) {
+  try { localStorage.setItem(STORE, v); } catch (e) {}
+  await dbDo('readwrite', s => s.put(v, STORE));
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
+}
+async function forget() {
+  try { localStorage.removeItem(STORE); } catch (e) {}
+  await dbDo('readwrite', s => s.delete(STORE));
+}
 // Remembered on this phone: opens at once, also after daily updates (the PIN's salt stays the same).
-const saved = localStorage.getItem(STORE);
-if (saved) tryLockKey(b(saved)).then(p => p ? openWith(p) : localStorage.removeItem(STORE));
+(async () => {
+  let saved = null;
+  try { saved = localStorage.getItem(STORE); } catch (e) {}
+  saved = saved || await dbDo('readonly', s => s.get(STORE));
+  if (!saved) return;
+  const p = await tryLockKey(b(saved));
+  if (p) { await remember(saved); await openWith(p); } else await forget();
+})();
 </script></body></html>
 """

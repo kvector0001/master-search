@@ -25,3 +25,17 @@ def test_same_salt_across_days_so_phones_stay_unlocked():
     a = publish.seal("day 1", {"admin": "9876"}, {"admin": salt})
     b = publish.seal("day 2", {"admin": "9876"}, {"admin": salt})
     assert a["locks"][0]["salt"] == b["locks"][0]["salt"] and a["data"] != b["data"]
+
+
+def test_site_can_be_installed_as_an_app(tmp_path):
+    publish.write_app_files(tmp_path)
+    manifest = json.loads((tmp_path / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "./"
+    for icon in manifest["icons"]:
+        png = (tmp_path / icon["src"]).read_bytes()
+        n = int(icon["sizes"].split("x")[0])
+        assert png[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(png[16:20], "big") == n
+    assert "fetch" in (tmp_path / "sw.js").read_text(encoding="utf-8")
+    for page in (publish.LOCKED, publish.INDEX):
+        assert "__APP__" in page
+    assert 'rel="manifest"' in publish.APP_HEAD and "serviceWorker" in publish.APP_HEAD
