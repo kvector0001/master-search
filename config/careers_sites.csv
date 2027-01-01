@@ -26,3 +26,27 @@ Decathlon,https://joinus.decathlon.in/en/annonces,
 Mercury,https://mercury.com/jobs,found from mercury.com (20 Dec 2026); remote jobs also on We Work Remotely
 Lithic,https://www.lithic.com/about/careers,found from lithic.com (20 Dec 2026)
 AlphaSense,https://www.alpha-sense.com/careers/,found from alpha-sense.com (20 Dec 2026)
+ExxonMobil,https://jobs.exxonmobil.com/,SuccessFactors; read by the tool (1 Jan 2027)
+GMR Airports,https://careers.gmrgroup.in/,SuccessFactors; read by the tool
+Kennametal India,https://jobs.kennametal.com/,SuccessFactors; read by the tool
+Adidas,https://jobs.adidas-group.com/,SuccessFactors; read by the tool
+SKF India,https://career.skf.com/,SuccessFactors; read by the tool
+Indus Towers,https://www.industowers.com/careers/,Oracle; its feed refused the tool (503) on 1 Jan 2027
+Nike,https://careers.nike.com/,Workday behind Cloudflare; usually refuses scripts
+Tata Communications,https://jobs.tatacommunications.com/,"SuccessFactors, but the search page does not load for scripts: check by hand"
+Siemens,https://jobs.siemens.com/en_US/externaljobs,Avature: no reader; check by hand
+Urban Company,https://apply.workable.com/urbanco/,Workable: no reader yet; check by hand
+Sasken Technologies,https://www.sasken.com/careers,own site + Workable: check by hand
+Honeywell Automation India,https://careers.honeywell.com/,check by hand
+Schneider Electric,https://careers.se.com/,slow to answer scripts; check by hand
+Whirlpool of India,https://jobs.whirlpool.com/careers,robots.txt bars scripts: check by hand
+Ingersoll-Rand (India),https://www.irco.com/en-us/careers,refuses scripts (429): check by hand
+Mahindra & Mahindra,https://www.mahindra.com/careers,own site: check by hand
+MosChip Technologies,https://moschip.keka.com/careers,Keka; robots.txt bars scripts: check by hand
+Ramco Systems,https://www.ramco.com/careers/open-positions,own site: check by hand
+Greaves Cotton,https://greavescotton.com/life-at-greaves/,own site: check by hand
+Puravankara,https://www.puravankara.com/career,Darwinbox: check by hand
+Biocon,https://www.biocon.com/careers/,SAP e-recruiting: check by hand
+Aster DM Healthcare,https://www.asterdmhealthcare.in/careers,check by hand
+HealthCare Global Enterprises,https://www.hcghospitals.com/careers,check by hand
+STC Bank,https://stcbank.com.sa/job-application,check by hand

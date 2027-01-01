@@ -66,6 +66,56 @@ def test_workday_pages_and_total():
     assert ats.workday(web(handler), CO, ats.Query(1), "t.wd5.myworkdayjobs.com", "t", "s").truncated
 
 
+ROW = ('<tr class="data-row"><td><span class="jobTitle hidden-phone"><a href="/Co/job/Bengaluru-Data-Architect-KA/{id}/" '
+       'class="jobTitle-link">Data &amp; AI Architect</a></span><span class="jobLocation visible-phone">'
+       '<span class="jobLocation"> Bengaluru, KA, IN </span></span><span class="jobDate visible-phone">Dec 8, 2026 </span></td></tr>')
+TILE = ('<li class="job-tile job-id-{id}" data-url="/job/Pune-Analyst/{id}/"><a class="jobTitle-link x" '
+        'href="/job/Pune-Analyst/{id}/"> Analyst </a><a class="jobTitle-link" href="/job/Pune-Analyst/{id}/">Analyst</a>'
+        '<span aria-describedby="job-{id}-desktop-section-location-value" class="section-label"> Location </span>'
+        '<div id="job-{id}-desktop-section-location-value">Pune, MH, IN </div></li>')
+
+
+@pytest.mark.parametrize("layout", [ROW, TILE])
+def test_successfactors_pages(layout):
+    seen = []
+    def handler(request):
+        start = int(request.url.params["startrow"])
+        seen.append((request.url.path, request.url.params["locationsearch"], start))
+        rows = [layout.format(id=1000000 + start + i) for i in range(10 if start < 20 else 3)]
+        return httpx.Response(200, text="".join(rows) + '<span class="srHelp">Page 1 of 3</span>')
+    result = ats.successfactors(web(handler), CO, ats.Query(5), "jobs.co.com")
+    assert len(result.jobs) == 23 and not result.truncated
+    assert seen == [("/search/", "IN", 0), ("/search/", "IN", 10), ("/search/", "IN", 20)]
+    assert ats.successfactors(web(handler), CO, ats.Query(2), "jobs.co.com").truncated
+    j = result.jobs[0]
+    assert j.source == "successfactors" and j.url.startswith("https://jobs.co.com/") and j.url.endswith("/1000000/")
+    if layout is ROW:
+        assert (j.title, j.location, j.posted_at) == ("Data & AI Architect", "Bengaluru, KA, IN", "2026-12-08")
+    else:
+        assert (j.title, j.location) == ("Analyst", "Pune, MH, IN")
+
+
+def test_successfactors_keeps_indian_jobs_only():
+    rows = ROW.format(id=1000001) + ROW.format(id=1000002).replace("Bengaluru, KA, IN", "Hamburg, DE")
+    result = ats.successfactors(web(lambda r: httpx.Response(200, text=rows)), CO, ats.Query(3), "jobs.co.com")
+    assert [j.external_id for j in result.jobs] == ["1000001"]
+
+
+def test_successfactors_detected_and_ad_read():
+    page = '<html><link href="https://rmkcdn.successfactors.com/x.css"></html>'
+    w = web(lambda r: httpx.Response(200, text=page))
+    assert ats.detect(w, "https://jobs.co.com/") == ("successfactors", ("jobs.co.com",))
+    ad = '<div><span class="jobdescription"><p>Lead <b>the</b> team</p></span>\n</div>'
+    w = web(lambda r: httpx.Response(200, text=ad))
+    job = ats._job("successfactors", CO, "1", "T", "Bengaluru", "https://jobs.co.com/job/T/1/")
+    assert ats.ad_text(w, job) == "Lead the team"
+
+
+def test_successfactors_keeps_off_the_rss_feed():
+    w = web(lambda r: httpx.Response(200, text=""), "User-agent: *\nDisallow: /services/")
+    assert ats.successfactors(w, CO, ats.Query(2), "jobs.co.com").jobs == []
+
+
 # ---------- rules ----------
 
 @pytest.mark.parametrize("location, remote, bucket", [

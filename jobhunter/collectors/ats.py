@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from ..config import TargetCompany
 from ..web import Web
 
-COUNTRY, COUNTRY_CODE = "India", "IND"
+COUNTRY, COUNTRY_CODE, COUNTRY_SHORT = "India", "IND", "IN"
 
 
 class Unsupported(Exception):
@@ -91,6 +91,8 @@ def detect(web: Web, url: str) -> tuple[str, tuple]:
         return "phenom", (host,)
     if "digitalrecruiters.com" in page.text:
         return "digitalrecruiters", (host,)
+    if SF_MARK.search(page.text):
+        return "successfactors", (host,)
     raise Unsupported("no reader for this site yet")
 
 
@@ -270,6 +272,53 @@ def digitalrecruiters(web, co, q, host):
     return Result(jobs, len(wanted) > q.max_pages)
 
 
+SF_MARK = re.compile(r"rmkcdn\.successfactors|jobs2web", re.I)   # SAP SuccessFactors career site builder
+
+
+def _sf_field(chunk: str, *names: str) -> str:
+    for name in names:
+        if m := re.search(rf'(?:class="{name}(?: [^"]*)?"|id="[^"]*{name}-value")[^>]*>\s*(?:<span class="{name}">)?\s*([^<]+)', chunk):
+            return " ".join(html.unescape(m[1]).split())
+    return ""
+
+
+def successfactors(web, co, q, host):
+    """SAP SuccessFactors career sites (ExxonMobil, Adidas, SKF, Kennametal, GMR, Narayana...; 1 Jan 2027).
+    Their robots.txt keeps scripts off /services/ (the RSS feed), so the public search page is read,
+    narrowed to India ("IN", as the sites write it); page size differs by site (10, 15 or 25 rows)
+    and both page layouts (table rows and tiles) are understood."""
+    seen: dict[str, Job] = {}
+    start = 0
+    for page in range(q.max_pages):
+        text = web.get(f"https://{host}/search/",
+                       params={"q": "", "locationsearch": COUNTRY_SHORT, "startrow": start}).text
+        chunks = re.split(r'class="(?:data-row|job-tile)[ "]', text)[1:]
+        new = 0
+        for chunk in chunks:
+            tag = re.search(r'(?s)<a\b([^>]*jobTitle-link[^>]*)>(.*?)</a>', chunk)
+            href = tag and re.search(r'href="([^"]+)"', tag[1])
+            jid = href and re.search(r"/(\d{5,})/?$", href[1])
+            if not jid or jid[1] in seen:
+                continue
+            new += 1
+            place = _sf_field(chunk, "jobLocation", "section-location")
+            seen[jid[1]] = None
+            if place and not re.search(r"\bIN\b|India", place):
+                continue            # the site's search is loose: keep Indian jobs only
+            posted = _sf_field(chunk, "jobDate", "section-date")
+            try:
+                posted = datetime.strptime(posted, "%b %d, %Y").date().isoformat()
+            except ValueError:
+                posted = ""
+            seen[jid[1]] = _job("successfactors", co, jid[1], plain(tag[2]), place,
+                                f"https://{host}{html.unescape(href[1])}", posted_at=posted)
+        start += len(chunks)
+        last = re.search(r"Page \d+ of (\d+)", text)
+        if not new or (last and page + 1 >= int(last[1])):
+            return Result([j for j in seen.values() if j], False)
+    return Result([j for j in seen.values() if j], True)
+
+
 def _job_posting(page: str) -> dict | None:
     for block in re.findall(r"(?s)<script[^>]*ld\+json[^>]*>(.*?)</script>", page):
         try:
@@ -289,7 +338,7 @@ def _job(source, co: TargetCompany, external_id, title, location, url, remote=Fa
 
 
 READERS = {f.__name__: f for f in (greenhouse, lever, ashby, smartrecruiters, workday, oracle,
-                                   phenom, amazon, digitalrecruiters)}
+                                   phenom, amazon, digitalrecruiters, successfactors)}
 
 
 def collect(web: Web, company: TargetCompany, query: Query) -> Result:
@@ -330,6 +379,11 @@ def ad_text(web: Web, job: Job) -> str:
         data = web.get(f"https://{host}/job/detail?jobcode={jid[1]}",
                        headers={"accept": "application/json"}).json().get("data") or {}
         return plain(data.get("introText"))
+    if job.source == "successfactors":
+        page = web.get(job.url).text
+        if m := re.search(r'(?s)<span class="jobdescription">(.*?)</span>\s*</div>', page):
+            return plain(m[1])
+        return plain((_job_posting(page) or {}).get("description"))
     if job.source == "phenom":
         return plain((_job_posting(web.get(job.url).text) or {}).get("description"))
     return ""
