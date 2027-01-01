@@ -957,8 +957,9 @@ def main() -> int:
                    help="open each picked job and say what would happen, without applying")
     p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
     p.add_argument("link")
-    p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY)")
-    p.add_argument("candidate")
+    p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY); "
+                                        "no candidate = everyone with a key (daily, in the 8 am run)")
+    p.add_argument("candidate", nargs="?")
     p = sub.add_parser("profile", help="Naukri profile once a day: headline touch, CV re-upload, recruiter actions, "
                                        "application status, job invites (apply.profile_refresh)")
     p.add_argument("candidate", nargs="?")
@@ -982,9 +983,18 @@ def main() -> int:
         elif args.command == "apply-link":
             return apply_link(settings, args.link)
         elif args.command == "fitcheck":
-            c = load_candidate(args.candidate, settings)
-            fit_check(settings, c)
-            print(f"page: {report.write(settings, c)}")
+            ids = [args.candidate] if args.candidate else settings.active_candidates
+            for cid in ids:
+                c = load_candidate(cid, settings)
+                if not c.logins.FREEHIRE_API_KEY.get_secret_value().strip():
+                    print(f"{cid}: no FREEHIRE_API_KEY, fit check skipped")
+                    continue
+                try:
+                    fit_check(settings, c)
+                except Exception as e:          # a freehire hiccup must not stop the morning run
+                    print(f"{cid}: freehire fit check failed ({type(e).__name__}: {e})")
+                    continue
+                print(f"page: {report.write(settings, c)}")
         elif args.command == "applied":
             c = load_candidate(args.candidate, settings)
             n = record_applied(settings, c, args.urls)

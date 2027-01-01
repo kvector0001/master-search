@@ -34,11 +34,13 @@ if "%RC%"=="0" (
   echo Applying to the auto-picked jobs now: 1-3 minute gaps between applications.
   title Master Search - applying to auto-picked jobs - leave Edge windows alone
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" apply
-  echo Easy-apply: up to 5 jobs from iimjobs and Hirist's own matches.
+  echo Easy-apply: up to 5 jobs a person from the sites' own matches (PR: iimjobs, Hirist; Vector: iimjobs).
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" easyapply
   echo Naukri profile: headline touch, CV re-upload, recruiter actions, application status, job invites.
   "%PY%" -m jobhunter --log "%LOGS%\apply_%TODAY%.log" profile
 )
+rem freehire skills fit for everyone with a key (badge on the cards; 1 Jan 2027).
+"%PY%" -m jobhunter --log "%LOG%" fitcheck
 rem Update the PIN-locked phone site (skipped with a note if publish_pins.env is missing).
 "%PY%" -m jobhunter --log "%LOG%" publish
 echo ==== %DATE% %TIME% end (exit %RC%) >> "%LOG%"
