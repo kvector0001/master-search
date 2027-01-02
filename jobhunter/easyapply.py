@@ -26,7 +26,45 @@ SITES = ("iimjobs", "hirist")
 MAX_TRIES = 15     # jobs opened per run at most, so a run of question jobs cannot go on for hours
 
 
-def candidates(jobs, log: list[dict], prefs) -> list[Pick]:
+SKILLS_MIN_SHARE = 0.75   # the same skills bar as the main auto-pick (2 Jan 2027, user)
+SKILL_KINDS = ("stack", "skill", "duty")   # what counts as a skill for "not in the skills list"
+
+
+def why_skip(j, prefs) -> str:
+    """Why a job from the site's own matches is not worth sending, or "" when it is.
+
+    2 Jan 2027 (user): easy-apply had sent Vector a data scientist job (on his never list) and jobs
+    built on skills he rated low. So: the person's never list, then their skills list: a skill rated
+    -1 at the heart of the job, a must-have rated 1-2, a must-have that is not in the list at all,
+    fewer than 3 of their skills rated 3+, or a skills fit under 75%.
+    """
+    from .score import _dealbreaker
+    if hit := _dealbreaker(j.title, j.description or "", prefs):
+        return f"never list: {hit}"
+    if not prefs.skills:
+        return ""
+    rated = prefs.rated()
+    an = skills.analyse(j.title, j.description or "", rated)
+    if an.drop or an.minus:
+        return f"built on a skill rated -1 ({an.drop or an.minus[0][0]})"
+    if an.gaps:
+        return "must-have rated low: " + ", ".join(an.gaps[:3])
+    gs = skills.groups()
+    # Only must-haves (in the title or stated as a must): a skill merely mentioned is not a reason.
+    unrated = [gs[n].name for n, a in an.asked.items()
+               if n not in rated and n in gs and gs[n].kind in SKILL_KINDS and a.firm]
+    if unrated:
+        return "asks skills not in the list: " + ", ".join(sorted(unrated)[:3])
+    # The ad must name 3+ of the person's skills rated 3 or higher (29 Dec 2026, user: easy-apply
+    # had sent Dynamics, Reltio MDM and telecom roles), the same rule as the main search.
+    if an.relevant < MIN_RELEVANT:
+        return f"names {an.relevant} of the skills rated 3+ (needs {MIN_RELEVANT})"
+    if an.share is None or an.share < SKILLS_MIN_SHARE:
+        return f"skills fit {0 if an.share is None else round(an.share * 100)}% (needs {round(SKILLS_MIN_SHARE * 100)}%)"
+    return ""
+
+
+def candidates(jobs, log: list[dict], prefs, skipped: dict | None = None) -> list[Pick]:
     from .apply_jobs import _retry
     last = {r["url"]: r for r in log}
     # Tried before = skip, except a questions job the bot can now answer (one more try).
@@ -39,14 +77,10 @@ def candidates(jobs, log: list[dict], prefs) -> list[Pick]:
             continue
         if rules.location_bucket(j, prefs) is None:      # needs moving: never (P1)
             continue
-        if prefs.skills:      # built on a skill the person rated -1 (SAP, .NET...): never (26 Dec 2026, user)
-            an = skills.analyse(j.title, j.description, prefs.rated())
-            if an.drop or an.minus:
-                continue
-            # The ad must name 3+ of the person's skills rated 3 or higher (29 Dec 2026, user: easy-apply
-            # had sent Dynamics, Reltio MDM and telecom roles), the same rule as the main search.
-            if an.relevant < MIN_RELEVANT:
-                continue
+        if why := why_skip(j, prefs):
+            if skipped is not None:
+                skipped[f"{j.title} | {j.company}"] = why
+            continue
         out.append(Pick(j.url, j.source, j.title, j.company))
     return out
 
@@ -114,13 +148,18 @@ def run(settings: Settings, c: Candidate, *, per_day: int = 5, dry_run: bool = F
     from . import applied_sheet
     sheet = applied_sheet.load(settings, c.id)
     fresh = [j for j in out.jobs if not applied_sheet.has(sheet, j.url, j.company, j.title)]
-    by_site = {s: candidates([j for j in fresh if j.source == s], log, c.prefs) for s in sites}
+    skipped: dict[str, str] = {}
+    by_site = {s: candidates([j for j in fresh if j.source == s], log, c.prefs, skipped) for s in sites}
     todo = [p for group in zip(*by_site.values()) for p in group]
     longest = max(by_site.values(), key=len, default=[])
     todo += [p for p in longest if p not in todo]
     todo = todo[:MAX_TRIES]
     print(f"{c.id}: easy-apply - {len(out.jobs)} jobs in the sites' own matches, {len(todo)} to try, "
           f"{want} to apply today{' - DRY RUN, nothing is sent' if dry_run else ''}")
+    if skipped:
+        from collections import Counter
+        kinds = Counter(w.split(":")[0].split(" (")[0] for w in skipped.values())
+        print(f"  skipped {len(skipped)} as poor fits: " + "; ".join(f"{k} {n}" for k, n in kinds.most_common()))
     if dry_run:
         for p in todo:
             print(f"  [{p.site}] would try: {p.title} | {p.company}")

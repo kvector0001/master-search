@@ -417,7 +417,7 @@ function stats() {
     body.append(el('p', '', '⚠ ' + t.warning));
   }
   const rows = t.recent || [];
-  if (!rows.length) { body.append(el('p', '', 'No run recorded yet: the 8 am run does it.')); return; }
+  if (!rows.length) { body.append(el('p', '', 'No run recorded yet: the 7 am run does it.')); return; }
   for (const r of rows.slice().reverse()) {
     const row = el('div', 'src');
     row.append(el('span', 'dot ' + (r.edited === 'yes' ? 'ok' : r.edited === 'tried' ? 'failed' : 'partial')),

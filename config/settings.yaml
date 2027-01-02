@@ -10,7 +10,7 @@ active_candidates:
   - Vector-MS
 
 schedule:
-  collect_daily_at: "08:00"       # IST, Task Scheduler "Master Search - collect" runs run_collect.bat
+  collect_daily_at: "07:00"       # IST (08:00 until 2 Jan 2027), Task Scheduler "Master Search - collect" runs run_collect.bat
   apply_daily_at: "19:00"         # processes rows marked "Apply" in the sheet
 
 sources:

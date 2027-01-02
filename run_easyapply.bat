@@ -1,6 +1,6 @@
 @echo off
 rem Master Search - easy-apply: up to 5 jobs a day from iimjobs and Hirist's own matches (easyapply.py).
-rem Also runs inside the 8 am run (run_collect.bat). Safe to double-click: it never goes past 5 a day.
+rem Also runs inside the 7 am run (run_collect.bat). Safe to double-click: it never goes past 5 a day.
 rem Bengaluru or remote jobs only; then updates the pages, the phone site and the Applied Jobs sheet.
 rem Shows its progress in this window and writes the same to the log:
 rem   %LOCALAPPDATA%\MasterSearch\logs\collect_<date>.log

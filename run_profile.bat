@@ -1,6 +1,6 @@
 @echo off
 rem Master Search - Naukri profile, once a day (naukri_profile.py): headline touch, CV re-upload,
-rem recruiter actions, application status, job invites. Also runs inside the 8 am run (run_collect.bat).
+rem recruiter actions, application status, job invites. Also runs inside the 7 am run (run_collect.bat).
 rem apply.profile_refresh: check = reads and saves the pages, changes nothing; on = also steps 1 and 2.
 rem Shows its progress in this window and writes the same to the log:
 rem   %LOCALAPPDATA%\MasterSearch\logs\collect_<date>.log

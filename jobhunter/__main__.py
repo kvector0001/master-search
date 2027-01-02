@@ -456,7 +456,7 @@ def _auto_pick(settings: Settings, c: Candidate, keep: list[dict], taken: list[d
     """Tag the day's best jobs that meet every auto-pick rule (best score first, per_day a site at most,
     counting the rows already tagged today: taken).
 
-    trial: the page shows "would auto-apply", nothing is sent. on: the apply run after the 8 am search
+    trial: the page shows "would auto-apply", nothing is sent. on: the apply run after the 7 am search
     (and the 7 pm one) applies to them.
     Jobs already applied to or handled before are not picked again.
     """
@@ -958,7 +958,7 @@ def main() -> int:
     p = sub.add_parser("apply-link", help="started by the jobs page's Apply now button (mastersearch:// link)")
     p.add_argument("link")
     p = sub.add_parser("fitcheck", help="compare our scores with freehire's own skills fit (needs FREEHIRE_API_KEY); "
-                                        "no candidate = everyone with a key (daily, in the 8 am run)")
+                                        "no candidate = everyone with a key (daily, in the 7 am run)")
     p.add_argument("candidate", nargs="?")
     p = sub.add_parser("profile", help="Naukri profile once a day: headline touch, CV re-upload, recruiter actions, "
                                        "application status, job invites (apply.profile_refresh)")

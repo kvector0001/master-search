@@ -1,6 +1,6 @@
 @echo off
 rem Master Search - daily search for all active candidates.
-rem Started by Windows Task Scheduler ("Master Search - collect", 08:00). Safe to double-click too.
+rem Started by Windows Task Scheduler ("Master Search - collect", 07:00). Safe to double-click too.
 rem Reads company sites, remote boards and Naukri, then rebuilds each candidate's jobs.html.
 rem Then (22 Dec 2026) applies to the auto-picked jobs on Naukri, iimjobs and Hirist (up to
 rem apply.auto_pick.per_day a site per person; their own log: apply_<date>.log).
